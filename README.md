@@ -73,6 +73,13 @@ server to set up.
     their ticket and reopen it. Attachments are listed with a link to the email in Gmail.
   - **Reply by email** on a ticket sends from the mailbox, threaded with the conversation, and can set the ticket
     to Waiting or Closed.
+  - **Formatted emails**: replies, the automatic reply and the closing email can use `**bold**`, `*italic*`,
+    `[link text](https://…)`, `- ` and `1. ` lists and `## ` headings (buttons above each box insert them, and
+    **Preview** shows the email as it will arrive). Every email to a requester ends with an HTML **signature**
+    (the school seal, the replier's name, the team and the school), editable under Email setup → Look of emails.
+    A plain-text copy goes with each email; formatting and the signature can be turned off.
+  - **Closing email**: closing a ticket emails the requester (wording editable; untick "Email the requester"
+    beside Close to skip it once). A reply that closes the ticket is the last word, so no second email.
   - If Device Inventory or its computer was off, mail waits in the inbox and is picked up about 15 seconds after
     it starts again. Tickets and messages keep the time the email was **sent**, so ages in the queue, board and
     digest stay right; a ticket picked up late says when the email was sent. (Don't archive mail in the help desk
@@ -80,8 +87,11 @@ server to set up.
   - Auto-replies, bounces and outside senders are labelled "Help Desk/Skipped" in Gmail instead of becoming
     tickets; imported mail is labelled "Help Desk/Imported". Nothing is deleted.
   - **The IT team** (addresses set on the Email setup page) gets an email for each new ticket and each requester
-    reply, with the details and a link to the ticket. **Replying to one of these adds an internal note** to the
-    ticket instead of reaching the requester.
+    reply, with the details and a link to the ticket. **Replying to one answers the requester**: it's sent from
+    the help desk mailbox with the team member's name in the signature (or set team replies to become internal
+    notes). Commands anywhere in the reply: `#close` (with no other text, the requester gets the closing
+    email), `#waiting`, `#open`, `#note` (keep it internal) and `#reply` (send it on). "Reply all" that already
+    reached the requester is only recorded; attachments aren't passed on.
   - **Daily digest**: at a set time (weekdays only, if you like) the team gets one email listing every open ticket
     by priority, with links; **Send the digest now** shows what it looks like.
   - Links in these emails use this computer's network address, so they open on other computers while Device
@@ -98,7 +108,9 @@ server to set up.
   - **To-do list from Todoist** (Help Desk → To-do list): paste a Todoist API token (Todoist → Settings →
     Integrations → Developer) and choose a project and what to show (due today/overdue/undated, only due, all, or
     any Todoist filter such as `#IT & (today | overdue)`). Overdue items come first, coloured by Todoist priority;
-    tick the circle on the board to complete one in Todoist. The list is fetched once a minute; the token stays
+    tick the circle on the board to complete one in Todoist. **Add to Todoist** on a ticket or a device page (or
+    the box at the top of the board's To-do column) makes a task in the chosen project, with a link back and the
+    ticket's or device's details, due whenever you say ("tomorrow 3pm", "every monday"). The list is fetched once a minute; the token stays
     on this computer and isn't put in backups. Without Todoist the board keeps two columns.
   - Still to come: running on an always-on campus server with Google sign-in for IT staff (stage 3).
 - **CSV export and import**: export the current filtered view. When you import, a row whose asset

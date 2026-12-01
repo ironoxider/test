@@ -42,9 +42,14 @@ def config():
     return {k: data.get(k, v) for k, v in DEFAULTS.items()} | {"token": data.get("todoist_token") or ""}
 
 
-def _request(token, method, path, params=None):
+def _request(token, method, path, params=None, body=None):
     url = f"{API}{path}" + (f"?{urllib.parse.urlencode(params)}" if params else "")
-    req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token}"})
+    headers = {"Authorization": f"Bearer {token}"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             body = resp.read()
@@ -168,6 +173,35 @@ def complete(task_id):
     _request(cfg["token"], "POST", f"/tasks/{task_id}/close")
     with _lock:
         _cache["tasks"] = [t for t in _cache["tasks"] if t["id"] != task_id]
+
+
+PRIORITY_NAMES = {4: "Priority 1", 3: "Priority 2", 2: "Priority 3", 1: "Priority 4"}
+
+
+def add_task(content, description="", due="", priority=1, project_id=None):
+    """Make a task in Todoist; returns it as the board shows tasks. `priority` is the API's 1-4 (4 = urgent).
+
+    `due` is in Todoist's own words ("tomorrow", "next monday 9am", "every friday").
+    """
+    cfg = config()
+    if not cfg["token"]:
+        raise TodoistError("Todoist isn't connected (Help Desk → To-do list).")
+    content = " ".join((content or "").split())[:500]
+    if not content:
+        raise TodoistError("Type what the to-do is.")
+    body = {"content": content, "priority": min(4, max(1, int(priority or 1)))}
+    if description:
+        body["description"] = description[:16000]
+    if (due or "").strip():
+        body["due_string"] = due.strip()[:200]
+        body["due_lang"] = "en"
+    project = project_id if project_id is not None else cfg["todoist_project"]
+    if project:
+        body["project_id"] = str(project)
+    task = _request(cfg["token"], "POST", "/tasks", body=body) or {}
+    with _lock:
+        _cache["at"] = 0.0  # show it on the board at the next refresh
+    return simplify(task | {"content": task.get("content") or content}, date.today())
 
 
 def forget():

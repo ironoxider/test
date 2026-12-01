@@ -52,6 +52,14 @@
     <section class="board-col board-todo">
       <h2>To-do <span class="muted">from Todoist</span></h2>
       {% if todo.error %}<p class="todo-error">{{ todo.error }}</p>{% endif %}
+      <form method="post" action="{{ url_for('helpdesk.todo_add') }}" class="todo-quick">
+        <input type="hidden" name="next" value="{{ url_for('helpdesk.board') }}">
+        <input name="content" placeholder="Add a to-do…" aria-label="New to-do" maxlength="500" required autocomplete="off">
+        <select name="due" aria-label="When">
+          <option value="">No date</option><option value="today">Today</option><option value="tomorrow">Tomorrow</option>
+          <option value="next monday">Next week</option></select>
+        <button type="submit" class="secondary" title="Add to Todoist">Add</button>
+      </form>
       <div class="col-scroll" data-col="todo"><div class="col-track">
       {% for t in todo.tasks %}
       <div class="todo-item p{{ t.priority }}{{ ' overdue' if t.overdue }}" data-todo="{{ t.id }}">

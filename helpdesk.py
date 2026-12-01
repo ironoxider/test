@@ -13,6 +13,7 @@ import alerts
 import app as core
 import app_settings
 import gmail_api
+import emailformat
 import mailsync
 import todoist
 
@@ -198,6 +199,30 @@ def location_from_form(db, form):
         return core.get_or_create_location(db, new)
     loc = core.clean(form.get("location_id"))
     return int(loc) if loc and loc.isdigit() else None
+
+
+def closing_email(db, ticket_id, client=None, wanted=None):
+    """Email the requester that their ticket is closed, if that's switched on (or `wanted` says so).
+
+    Returns True if it was sent. Problems are noted on the ticket rather than stopping the close.
+    """
+    cfg = mailsync.config()
+    if wanted is False or (wanted is None and not cfg["mail_close_notify"]):
+        return False
+    ticket = get_ticket(db, ticket_id)
+    if not ticket["requester_email"] or not cfg["mailbox"] or not mailsync.connected():
+        return False
+    try:
+        mailsync.send_closing(client or mailsync.get_client(), db, ticket_id, cfg, cfg["mailbox"])
+        return True
+    except gmail_api.GmailError as e:
+        add_message(db, ticket_id, "event", f"The closing email couldn't be sent: {e}")
+        return False
+
+
+def close_wanted(form):
+    """The "Email the requester" box beside Close: None when the form didn't show it (use the setting)."""
+    return bool(form.get("notify_close")) if form.get("notify_close_shown") else None
 
 
 def mail_state():
@@ -406,7 +431,10 @@ def update(ticket_id):
                         f"{FIELD_NAMES[field]}: {old_value or '(none)'} → {new_value or '(none)'}")
         db.commit()
         if changed.get("status") == "Closed":
-            flash(f"Closed ticket #{ticket_id}.", "success")
+            emailed = closing_email(db, ticket_id, wanted=close_wanted(f))
+            db.commit()
+            flash(f"Closed ticket #{ticket_id}" + (f" and emailed {ticket['requester_email']}." if emailed else "."),
+                  "success")
         else:
             flash("Ticket updated.", "success")
     return redirect(url_for("helpdesk.view", ticket_id=ticket_id))
@@ -422,16 +450,20 @@ def note(ticket_id):
         return redirect(url_for("helpdesk.view", ticket_id=ticket_id) + "#add-note")
     author = option_value(db, "technician", request.form.get("author"))
     add_message(db, ticket_id, "note", body, author)
+    emailed = False
     if request.form.get("close") and ticket["status"] != "Closed":
         db.execute("UPDATE tickets SET status = 'Closed', closed_at = datetime('now') WHERE id = ?",
                    (ticket_id,))
         add_message(db, ticket_id, "event", f"Status: {ticket['status']} → Closed")
+        db.commit()
+        emailed = closing_email(db, ticket_id, wanted=close_wanted(request.form))
     elif ticket["status"] == "New":
         # Someone is working on it now.
         db.execute("UPDATE tickets SET status = 'Open' WHERE id = ?", (ticket_id,))
         add_message(db, ticket_id, "event", "Status: New → Open")
     db.commit()
-    flash("Note added." + (" Ticket closed." if request.form.get("close") else ""), "success")
+    flash("Note added." + (" Ticket closed." if request.form.get("close") else "")
+          + (f" Emailed {ticket['requester_email']} that it's closed." if emailed else ""), "success")
     return redirect(url_for("helpdesk.view", ticket_id=ticket_id) + "#add-note")
 
 
@@ -496,10 +528,11 @@ def reply(ticket_id):
         flash("Email isn't connected yet, so replies can't be sent. Add it as a note instead.", "error")
         return view(ticket_id, reply_draft=body)
     author = option_value(db, "technician", request.form.get("author"))
-    signature = f"\n\n{author}\n{mail['mail_from_name']}" if author else f"\n\n{mail['mail_from_name']}"
     try:
-        mailsync.send_on_ticket(mailsync.get_client(), db, ticket_id, body + signature.rstrip(),
-                                mail, mail["mailbox"], "reply", author)
+        # The signature (with the replier's name) is added by send_on_ticket. A reply that closes the
+        # ticket is the last word, so no separate closing email.
+        mailsync.send_on_ticket(mailsync.get_client(), db, ticket_id, body, mail, mail["mailbox"], "reply",
+                                author, signer=author)
     except gmail_api.GmailError as e:
         db.rollback()
         flash(f"The reply wasn't sent: {e}", "error")
@@ -545,6 +578,19 @@ def email_setup():
                    "mail_from_name": core.clean(f.get("mail_from_name")) or "IT Help Desk",
                    # blank = accept anyone (saved as "", not removed, so it doesn't fall back to the default)
                    "mail_allowed_domain": (core.clean(f.get("mail_allowed_domain")) or "").lstrip("@").lower()}
+        if "team_reply_mode" in f:
+            changes["team_reply_mode"] = "note" if f.get("team_reply_mode") == "note" else "requester"
+        if "mail_close_template" in f:
+            changes["mail_close_notify"] = bool(f.get("mail_close_notify"))
+            close = (f.get("mail_close_template") or "").replace("\r\n", "\n").strip()
+            changes["mail_close_template"] = ("" if f.get("close_reset") or close == mailsync.DEFAULT_CLOSE.strip()
+                                              else close)
+        if "mail_signature" in f:
+            changes["mail_html"] = bool(f.get("mail_html"))
+            changes["mail_signature_on"] = bool(f.get("mail_signature_on"))
+            signature = (f.get("mail_signature") or "").replace("\r\n", "\n").strip()
+            changes["mail_signature"] = ("" if f.get("signature_reset")
+                                         or signature == emailformat.DEFAULT_SIGNATURE.strip() else signature)
         if "mail_ack_template" in f:
             # Saved as "" when it's the standard message (or reset), so later improvements to it apply.
             ack = (f.get("mail_ack_template") or "").replace("\r\n", "\n").strip()
@@ -596,13 +642,47 @@ def email_setup():
         return redirect(url_for("helpdesk.email_setup"))
     secrets_data = gmail_api.load_secrets(data_dir)
     phone_on = app_settings.load(path).get("allow_network", False)
-    ack_sample = mailsync.ack_values(123, "Projector in W401 won't turn on", "Pat Rivera",
-                                     "privera@thehudsonschool.org", mailsync.config())
+    ack_sample = sample_values()
     return render_template("helpdesk_email.html", mail=mail_state(), default_ack=mailsync.DEFAULT_ACK,
+                           default_close=mailsync.DEFAULT_CLOSE, fmt=emailformat.config(),
+                           default_signature=emailformat.DEFAULT_SIGNATURE,
+                           signature_placeholders=emailformat.SIGNATURE_PLACEHOLDERS,
                            ack_placeholders=mailsync.ACK_PLACEHOLDERS, ack_sample=ack_sample,
                            has_client=bool(secrets_data.get("client_id")),
                            connected_as=secrets_data.get("connected_email"), redirect_uri=redirect_uri(),
                            link_base=mailsync.link_base(), network_on=phone_on)
+
+
+def sample_values():
+    return mailsync.ack_values(123, "Projector in W401 won't turn on", "Pat Rivera", "privera@thehudsonschool.org",
+                               mailsync.config())
+
+
+@bp.route("/email/preview", methods=["POST"])
+def email_preview():
+    """How an email to a requester will look, for the previews on the Email setup and ticket pages.
+
+    Uses what's typed (not yet saved): `text` with `kind` "ack", "close" or "reply" (`name` signs a
+    reply), and optionally `signature`, `signature_on` and `html` from the Email setup form.
+    """
+    f = request.form
+    cfg = mailsync.config()
+    fmt = emailformat.config()
+    if "signature" in f:
+        fmt = {"mail_signature": f.get("signature") or "", "mail_signature_on": f.get("signature_on") == "1",
+               "mail_html": f.get("html") == "1"}
+    kind, text, name = f.get("kind"), f.get("text") or "", None
+    if kind == "ack":
+        body = mailsync.ack_text(text, sample_values())
+    elif kind == "close":
+        body = mailsync.ack_text(text, sample_values(), mailsync.DEFAULT_CLOSE)
+    else:
+        body = text.strip() or "(Your reply)"
+        name = core.clean(f.get("name"))
+        name = None if name == core.NEW_OPTION else name
+    plain, markup = emailformat.compose(body, cfg, name, url_for("static", filename=emailformat.LOGO_FILE),
+                                        fmt=fmt | {"mail_html": True})
+    return {"html": markup, "text": plain, "html_on": bool(fmt["mail_html"])}
 
 
 @bp.route("/email/digest", methods=["POST"])
@@ -667,6 +747,68 @@ def todo_done(task_id):
     return redirect(url_for("helpdesk.board"))
 
 
+@bp.route("/todo/add", methods=["POST"])
+def todo_add():
+    """Add a to-do in Todoist: from a ticket, a device, or the board. Returns JSON when js=1."""
+    f = request.form
+    db = core.get_db()
+    content = (f.get("content") or "").strip()
+    details, ticket, device = [], None, None
+    if f.get("ticket_id", "").isdigit():
+        ticket = get_ticket(db, int(f["ticket_id"]))
+        details.append(f"[Help desk ticket #{ticket['id']}]({mailsync.ticket_url(ticket['id'])})")
+        details += [x for x in (ticket["requester_name"] or ticket["requester_email"], ticket["location"],
+                                ", ".join(core.device_label(d) for d in linked_devices(db, ticket["id"]))) if x]
+    if f.get("device_id", "").isdigit():
+        device = db.execute("SELECT d.*, l.name AS location FROM devices d LEFT JOIN locations l ON l.id = d.location_id"
+                            " WHERE d.id = ?", (int(f["device_id"]),)).fetchone()
+        if device is None:
+            abort(404)
+        details.append(f"[{core.device_label(device)}]({mailsync.link_base()}/devices/{device['id']})")
+        details += [x for x in (device["location"], device["serial_number"] and f"Serial {device['serial_number']}") if x]
+    try:
+        priority = 5 - min(4, max(1, int(f.get("priority") or 4)))  # the form's "Priority 1" is the API's 4
+    except ValueError:
+        priority = 1
+    try:
+        task = todoist.add_task(content, "\n".join(details), f.get("due") or "", priority)
+    except todoist.TodoistError as e:
+        if f.get("js"):
+            return {"error": str(e)}, 502
+        flash(f"Couldn't add it to Todoist: {e}", "error")
+        return redirect(safe_next(f.get("next")))
+    when = f" (due {task['due_text'].lower()})" if task["due_text"] else ""
+    if ticket:
+        add_message(db, ticket["id"], "event", f"Added to Todoist: {task['content']}{when}")
+        db.commit()
+    if device:
+        db.execute("INSERT INTO device_history (device_id, field, new_value) VALUES (?, 'todoist', ?)",
+                   (device["id"], f"Added to Todoist: {task['content']}{when}"))
+        db.commit()
+    if f.get("js"):
+        return {"ok": True, "task": {k: task[k] for k in ("id", "content", "due_text")}}
+    flash(f"Added to Todoist: {task['content']}{when}.", "success")
+    return redirect(safe_next(f.get("next")))
+
+
+def safe_next(target):
+    """Only go back to a page of this app."""
+    return target if target and target.startswith("/") and not target.startswith("//") else url_for("helpdesk.board")
+
+
+@bp.app_template_filter("email_format")
+def email_format_filter(text):
+    from markupsafe import Markup
+    return Markup(emailformat.to_html(text))
+
+
+@bp.app_context_processor
+def todoist_helpers():
+    return {"todoist_connected": lambda: bool(todoist.config()["token"]),
+            "todoist_project_name": lambda: app_settings.load(current_app.config["SETTINGS_PATH"]).get(
+                "todoist_project_name") if todoist.config()["todoist_project"] else None}
+
+
 @bp.route("/todo", methods=["GET", "POST"])
 def todo_setup():
     """Connect Todoist and choose which to-dos the board shows."""
@@ -700,6 +842,12 @@ def todo_setup():
             changes["todoist_token"] = token
             if not cfg["token"]:
                 changes["todoist_enabled"] = True
+        if changes["todoist_project"]:
+            try:
+                names = {p["id"]: p["name"] for p in todoist.projects(token or cfg["token"])}
+                changes["todoist_project_name"] = names.get(changes["todoist_project"])
+            except todoist.TodoistError:
+                pass
         app_settings.update(path, **changes)
         todoist.forget()
         flash("To-do list settings saved.", "success")

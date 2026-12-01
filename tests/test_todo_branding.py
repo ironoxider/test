@@ -58,8 +58,8 @@ def test_standard_auto_reply_signed_with_school(app, client, gmail):
     msg, body = sent_body(gmail.sent[0][0])
     assert msg["Subject"] == "Re: [Ticket #1] Projector in W401 won't turn on"
     assert body.startswith("Hi Grace,")
-    assert "opened ticket #1: Projector in W401 won't turn on" in body
-    assert body.rstrip().endswith("IT Help Desk\nThe Hudson School")
+    assert "opened ticket #1: Projector in W401 won't turn on" in body and "**" not in body
+    assert body.rstrip().endswith("IT Help Desk\nThe Hudson School\nHoboken, New Jersey")
 
 
 def test_custom_auto_reply_fills_placeholders(app, client, gmail):
@@ -77,7 +77,7 @@ def test_custom_auto_reply_fills_placeholders(app, client, gmail):
     assert "Hudson IT, The Hudson School" in body
     # The ticket keeps a copy of what was sent.
     page = text(client.get("/helpdesk/1"))
-    assert "We&#39;ll reply by tomorrow." in page or "We'll reply by tomorrow." in page
+    assert "We&#x27;ll reply by tomorrow." in page
 
 
 def test_auto_reply_without_a_name_and_reset(app, client):
@@ -102,7 +102,7 @@ def test_auto_reply_without_a_name_and_reset(app, client):
 def test_email_page_shows_editor_and_preview_data(client):
     page = text(client.get("/helpdesk/email"))
     assert 'name="mail_ack_template"' in page and "{first_name}" in page
-    assert "Use the standard message" in page and "Pat Rivera" in page
+    assert "Use the standard message" in page and 'data-compose="ack"' in page and "compose.js" in page
 
 
 # ------------------------------------------------------------------ branding
@@ -111,7 +111,7 @@ def test_email_page_shows_editor_and_preview_data(client):
 def test_branding_on_pages_and_assets(app, client):
     page = text(client.get("/"))
     assert "The Hudson School" in page and "hudson-logo.png" in page and "favicon.png" in page
-    assert "Device Inventory version 2.7" in page
+    assert "Device Inventory version 2.8" in page
     for name in ("hudson-logo.png", "favicon.png"):
         resp = client.get(f"/static/{name}")
         assert resp.status_code == 200 and resp.data[:8] == b"\x89PNG\r\n\x1a\n"

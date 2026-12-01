@@ -166,6 +166,30 @@
     document.getElementById("board-date").textContent =
       now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
   }
+  // Adding a to-do from the board.
+  document.addEventListener("submit", async function (event) {
+    const form = event.target.closest(".todo-quick");
+    if (!form) return;
+    event.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const body = new FormData(form);
+      body.set("js", "1");
+      const resp = await fetch(form.action, { method: "POST", body: body });
+      const result = await resp.json().catch(function () { return {}; });
+      if (!resp.ok) throw new Error(result.error || resp.status);
+      form.reset();
+      statusEl.textContent = "Added to Todoist: " + result.task.content;
+      statusEl.classList.remove("error-text");
+      refresh();
+    } catch (e) {
+      statusEl.textContent = "Couldn't add it: " + e.message;
+      statusEl.classList.add("error-text");
+    } finally {
+      button.disabled = false;
+    }
+  });
   // Ticking a to-do: done in Todoist right away, without leaving the board.
   document.addEventListener("submit", async function (event) {
     const form = event.target.closest(".todo-done");
@@ -197,6 +221,9 @@
       const fresh = holder.firstElementChild;
       const arrived = ids(fresh).filter(function (id) { return !seen.has(id); });
       const offsets = savedOffsets();
+      // Keep the quick-add box as it is (what's being typed, and the cursor).
+      const quick = document.querySelector("#live .todo-quick"), freshQuick = fresh.querySelector(".todo-quick");
+      if (quick && freshQuick) freshQuick.replaceWith(quick);
       if (arrived.length) delete offsets.unread;  // back to the top, where the new one is
       document.getElementById("live").replaceWith(fresh);
       setupScrollers(fresh, offsets);  // carry on from the same place

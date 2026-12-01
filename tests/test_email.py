@@ -434,7 +434,7 @@ def test_team_hears_about_new_tickets_and_replies(app, client, team):
     assert n["subject"] == "[Help Desk] New ticket #1: Projector in W401 won't turn on"
     assert set(n["to"]) == {"rafael@thehudsonschool.org", "it2@thehudsonschool.org"}
     for expected in ("New ticket from Grace Hopper", "CB-494 also won't charge.", "Location: Room W401",
-                     "Devices: CB-494", "http://10.0.0.5:5000/helpdesk/1", "add an internal note"):
+                     "Devices: CB-494", "http://10.0.0.5:5000/helpdesk/1", "answer the requester from the help desk"):
         assert expected in n["body"], expected
     assert "Emailed the IT team" in text(client.get("/helpdesk/1"))
     # The requester's acknowledgement doesn't reference the team email.
@@ -448,18 +448,18 @@ def test_team_hears_about_new_tickets_and_replies(app, client, team):
     assert "Grace Hopper replied" in notices[1]["body"] and "Still dark." in notices[1]["body"]
 
 
-def test_team_reply_to_a_notification_becomes_an_internal_note(app, client, team):
+def test_team_reply_with_note_command_becomes_an_internal_note(app, client, team):
     team.deliver(make_email())
     check(client)
     client.post("/helpdesk/1/update", data={"status": "Waiting"})
     notice_id = sent_to_team(team)[0]["message_id"]
-    team.deliver(make_email(subject="Re: [Help Desk] New ticket #1: Projector", body="I'll take this one.",
+    team.deliver(make_email(subject="Re: [Help Desk] New ticket #1: Projector", body="I'll take this one. #note",
                             sender="Rafael <rafael@thehudsonschool.org>", msg_id="<n1@x>",
                             in_reply_to=notice_id), thread="t-notice")
     sent_before = len(team.sent)
     check(client)
     page = text(client.get("/helpdesk/1"))
-    assert "I&#39;ll take this one." in page and "internal note by email" in page
+    assert "I&#39;ll take this one." in page and "internal note by email" in page and "#note" not in page
     db = db_for(app)
     assert db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1          # not a new ticket
     assert db.execute("SELECT status FROM tickets").fetchone()[0] == "Waiting"    # not reopened

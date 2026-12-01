@@ -52,20 +52,52 @@
     <label class="checkbox wide"><input type="checkbox" name="mail_auto_reply" value="1" {% if mail.mail_auto_reply %}checked{% endif %}>
       Send an automatic reply with the ticket number when a new ticket is created</label>
     <label class="wide">Message
-      <textarea name="mail_ack_template" id="ack-template" rows="8" spellcheck="true">{{ mail.mail_ack_template or default_ack }}</textarea></label>
+      <textarea name="mail_ack_template" rows="7" spellcheck="true" data-compose="ack" data-preview="live"
+        data-preview-url="{{ url_for('helpdesk.email_preview') }}">{{ mail.mail_ack_template or default_ack }}</textarea></label>
     <div class="wide ack-help">
       <p class="muted small-note">The subject is always <code>Re: [Ticket #123] (their subject)</code>, so replies land on the
-        right ticket. These words in braces are filled in for each ticket:</p>
+        right ticket, and the signature (below) is added at the end. These words in braces are filled in for each ticket:</p>
       <ul class="placeholders">{% for name, what in ack_placeholders.items() %}
         <li><button type="button" class="chip" data-insert="{{ '{' ~ name ~ '}' }}" title="Insert at the cursor"><code>{{ '{' ~ name ~ '}' }}</code></button> {{ what }}</li>{% endfor %}
       </ul>
     </div>
-    <div class="wide">
-      <p class="muted small-note">Preview, for a sample ticket from {{ ack_sample.name }}:</p>
-      <pre class="ack-preview" id="ack-preview"></pre>
-      <button type="submit" name="ack_reset" value="1" class="secondary small"
-        onclick="return confirm('Go back to the standard message?');">Use the standard message</button>
+    <div class="wide"><button type="submit" name="ack_reset" value="1" class="secondary small"
+        onclick="return confirm('Go back to the standard automatic reply?');">Use the standard message</button></div>
+  </fieldset>
+  <fieldset id="closing">
+    <legend>Closing email</legend>
+    <label class="checkbox wide"><input type="checkbox" name="mail_close_notify" value="1" {% if mail.mail_close_notify %}checked{% endif %}>
+      Email the requester when their ticket is closed</label>
+    <label class="wide">Message
+      <textarea name="mail_close_template" rows="6" spellcheck="true" data-compose="close" data-preview="live"
+        data-preview-url="{{ url_for('helpdesk.email_preview') }}">{{ mail.mail_close_template or default_close }}</textarea></label>
+    <p class="wide muted small-note">Uses the same words in braces as the automatic reply. When you close a ticket on its
+      page you can untick "Email the requester" for that one. A reply that closes the ticket ("Then: Close the ticket", or
+      #close in an email with a reply) is the last word, so no separate closing email goes out. If the requester replies,
+      the ticket reopens.</p>
+    <div class="wide"><button type="submit" name="close_reset" value="1" class="secondary small"
+        onclick="return confirm('Go back to the standard closing email?');">Use the standard message</button></div>
+  </fieldset>
+  <fieldset id="format">
+    <legend>Look of emails to requesters</legend>
+    <label class="checkbox wide"><input type="checkbox" name="mail_html" value="1" {% if fmt.mail_html %}checked{% endif %}>
+      Send formatted emails (with a plain-text copy for mail apps that can't show formatting)</label>
+    <p class="wide muted small-note">In replies, the automatic reply and the closing email you can use
+      <strong>**bold**</strong>, <em>*italic*</em>, <code>[link text](https://…)</code>, lines starting with <code>- </code> or
+      <code>1. </code> for lists and <code>## </code> for a heading (or use the buttons above each box).</p>
+    <label class="checkbox wide"><input type="checkbox" name="mail_signature_on" value="1" {% if fmt.mail_signature_on %}checked{% endif %}>
+      Add a signature to every email to requesters</label>
+    <label class="wide">Signature (HTML)
+      <textarea name="mail_signature" rows="7" spellcheck="false" class="code">{{ fmt.mail_signature or default_signature }}</textarea></label>
+    <div class="wide ack-help">
+      <ul class="placeholders">{% for name, what in signature_placeholders.items() %}
+        <li><button type="button" class="chip" data-insert="{{ '{' ~ name ~ '}' }}" title="Insert at the cursor"><code>{{ '{' ~ name ~ '}' }}</code></button> {{ what }}</li>{% endfor %}
+      </ul>
+      <p class="muted small-note">The signature is HTML, so you can change its colours, add a line or a link. Without
+        formatting, its text is used. The previews above show it.</p>
     </div>
+    <div class="wide"><button type="submit" name="signature_reset" value="1" class="secondary small"
+        onclick="return confirm('Go back to the standard signature?');">Use the standard signature</button></div>
   </fieldset>
   <fieldset id="team">
     <legend>IT team</legend>
@@ -75,6 +107,21 @@
       Email the team when a new ticket comes in by email</label>
     <label class="checkbox wide"><input type="checkbox" name="notify_replies" value="1" {% if mail.notify_replies %}checked{% endif %}>
       Email the team when a requester replies on a ticket</label>
+    <label class="wide">When someone on the team replies to one of these emails
+      <select name="team_reply_mode">
+        <option value="requester" {% if mail.team_reply_mode != 'note' %}selected{% endif %}>Send it on to the requester (type #note to keep it internal)</option>
+        <option value="note" {% if mail.team_reply_mode == 'note' %}selected{% endif %}>Add it as an internal note (type #reply to send it to the requester)</option>
+      </select></label>
+    <div class="wide small-note email-commands">
+      <p><strong>Commands in a team member's email reply</strong> (anywhere in what they write; they're taken out before it's sent):</p>
+      <ul>
+        <li><code>#close</code> closes the ticket (with no other text, the requester gets the closing email);
+          <code>#waiting</code> and <code>#open</code> set those statuses</li>
+        <li><code>#note</code> keeps that reply internal; <code>#reply</code> sends it to the requester</li>
+      </ul>
+      <p class="muted">Replies sent on to the requester come from the help desk mailbox with the team member's name in the
+        signature. Attachments aren't passed on. If they used "Reply all" and the requester already got it, it's only recorded.</p>
+    </div>
     <label class="checkbox"><input type="checkbox" name="digest_enabled" value="1" {% if mail.digest_enabled %}checked{% endif %}>
       Send a daily digest of open tickets at</label>
     <label>Time<input type="time" name="digest_time" value="{{ mail.digest_time }}"></label>
@@ -83,7 +130,8 @@
     <label class="wide">Address for links in these emails
       <input name="mail_link_base" value="{{ mail.mail_link_base or '' }}" placeholder="{{ link_base }} (automatic)" spellcheck="false"></label>
     <p class="wide muted small-note">Team emails come from the help desk mailbox and link to each ticket. <strong>Replying to one
-      adds an internal note</strong> to the ticket; the requester doesn't see it. Links use
+      {% if mail.team_reply_mode == 'note' %}adds an internal note</strong> to the ticket (see the commands above).
+      {% else %}answers the requester</strong> from the help desk (see the commands above).{% endif %} Links use
       <code>{{ link_base }}</code>, this computer's address on the school network, so they open on other computers
       only while Device Inventory is running and
       {% if network_on %}"Allow phones and other computers" is on (it is).{% else %}<strong>"Allow phones and other computers" is turned on in
@@ -132,29 +180,17 @@
   If your Workspace limits third-party apps, allow this app under Admin console → Security → API controls →
   App access control. Sign-in returns to <code>{{ redirect_uri }}</code>, so connect from the computer that runs
   Device Inventory. Disconnect here, or remove access at myaccount.google.com/permissions while signed in as the mailbox.</p>
+<script src="{{ url_for('static', filename='compose.js') }}"></script>
 <script>
-(function () {
-  "use strict";
-  const sample = {{ ack_sample|tojson }};
-  const fallback = {{ default_ack|tojson }};
-  const box = document.getElementById("ack-template"), out = document.getElementById("ack-preview");
-  function show() {
-    const text = box.value.trim() || fallback;
-    out.textContent = text.replace(/\{(\w+)\}/g, function (all, name) {
-      return Object.prototype.hasOwnProperty.call(sample, name) ? String(sample[name]) : all;
-    });
-  }
-  box.addEventListener("input", show);
-  document.querySelectorAll("[data-insert]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      const word = btn.dataset.insert, at = box.selectionStart ?? box.value.length, end = box.selectionEnd ?? at;
-      box.value = box.value.slice(0, at) + word + box.value.slice(end);
-      box.focus();
-      box.selectionStart = box.selectionEnd = at + word.length;
-      show();
-    });
+// The chips insert a {placeholder} into the box in the same section, at the cursor.
+document.querySelectorAll("[data-insert]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    const box = btn.closest("fieldset").querySelector("textarea");
+    const word = btn.dataset.insert, at = box.selectionStart ?? box.value.length;
+    box.setRangeText(word, at, box.selectionEnd ?? at, "end");
+    box.focus();
+    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  show();
-})();
+});
 </script>
 {% endblock %}

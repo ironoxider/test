@@ -24,6 +24,7 @@ from flask import current_app
 
 import alerts
 import app as core
+import emailformat
 import app_settings
 import gmail_api
 
@@ -36,7 +37,11 @@ DEFAULTS = {"mail_enabled": False, "mail_interval": 2, "mail_auto_reply": True,
             # The IT team: who hears about new tickets and replies, and gets the daily digest.
             "mail_team": "", "notify_new": True, "notify_replies": True,
             "digest_enabled": False, "digest_time": "07:30", "digest_weekdays": True,
-            "mail_link_base": "", "mail_ack_template": ""}
+            "mail_link_base": "", "mail_ack_template": "",
+            # The email a requester gets when their ticket is closed (blank template = the standard one).
+            "mail_close_notify": True, "mail_close_template": "",
+            # An IT team member's email reply on a ticket: "requester" (sent on to them) or "note" (internal).
+            "team_reply_mode": "requester"}
 
 _check_lock = threading.Lock()
 
@@ -289,9 +294,9 @@ def process_mailbox(client, db, cfg, mailbox):
             continue
         team = team_addresses(cfg)
         if ticket and parsed["from_email"] in team and parsed["from_email"] != (ticket["requester_email"] or "").lower():
-            # An IT team member replying (usually to a notification): an internal note.
-            add_team_note(db, ticket, parsed, gmail_id)
-            counts["notes"] = counts.get("notes", 0) + 1
+            # An IT team member replying (usually to a notification): sent on to the requester, or a note.
+            what = team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox)
+            counts["notes" if what == "note" else "team"] = counts.get("notes" if what == "note" else "team", 0) + 1
         elif ticket:
             add_incoming(db, ticket, parsed, gmail_id)
             counts["replies"] += 1
@@ -312,6 +317,79 @@ def process_mailbox(client, db, cfg, mailbox):
         db.commit()
         client.add_label(gmail_id, imported)
     return counts
+
+
+COMMAND_RE = re.compile(r"(?<![\w#&/])#(close|closed|waiting|wait|open|reopen|note|internal|reply)\b", re.I)
+COMMANDS = {"close": "close", "closed": "close", "waiting": "waiting", "wait": "waiting", "open": "open",
+            "reopen": "open", "note": "note", "internal": "note", "reply": "reply"}
+
+
+def email_commands(text):
+    """#close, #waiting, #open, #note and #reply in a team member's email: (the text without them, commands)."""
+    found = {COMMANDS[m.group(1).lower()] for m in COMMAND_RE.finditer(text or "")}
+    rest = COMMAND_RE.sub("", text or "")
+    rest = "\n".join(line.rstrip() for line in rest.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", rest).strip(), found
+
+
+def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
+    """An IT team member emailed about a ticket (usually a reply to a notification).
+
+    By default what they wrote goes on to the requester as a reply from the help desk; #note keeps
+    it internal (or the other way round with "Team replies" set to notes, and #reply). #close,
+    #waiting and #open change the status; closing sends the closing email unless a reply just went out.
+    Returns "note", "reply" or "status".
+    """
+    hd = _hd()
+    text, commands = email_commands(parsed["body"])
+    who = parsed["from_name"] or parsed["from_email"]
+    internal = "note" in commands or (cfg.get("team_reply_mode") == "note" and "reply" not in commands)
+    outcome, replied = "status", False
+    record = [gmail_id]  # this email's Gmail id goes on exactly one row, so it's only imported once
+
+    def event(body):
+        db.execute("INSERT INTO ticket_messages (ticket_id, kind, body, gmail_id) VALUES (?, 'event', ?, ?)",
+                   (ticket["id"], body, record.pop() if record else None))
+
+    if text and internal:
+        add_team_note(db, ticket, dict(parsed, body=text), gmail_id)
+        record.clear()
+        outcome = "note"
+    elif text and (ticket["requester_email"] or "").lower() in parsed["to"]:
+        # They wrote to the requester directly (reply all): just keep a copy.
+        db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+                   " created_at) VALUES (?, 'reply', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
+                   (ticket["id"], who, parsed["from_email"], text, parsed["message_id"], gmail_id, parsed["sent_at"]))
+        record.clear()
+        outcome, replied = "reply", True
+    elif text:
+        try:
+            send_on_ticket(client, db, ticket["id"], text, cfg, mailbox, "reply", who, signer=who)
+            event(f"{who} replied by email; sent on to {ticket['requester_email']}.")
+            if parsed["attachments"]:
+                event("Attachments in that email weren't passed on: " + ", ".join(parsed["attachments"]) + ".")
+            outcome, replied = "reply", True
+        except gmail_api.GmailError as e:
+            add_team_note(db, ticket, dict(parsed, body=text), gmail_id)
+            record.clear()
+            hd.add_message(db, ticket["id"], "event",
+                           f"{who}'s email reply couldn't be sent to the requester ({e}); it's kept as a note.")
+            outcome = "note"
+    new_status = next((s for c, s in (("close", "Closed"), ("waiting", "Waiting"), ("open", "Open"))
+                       if c in commands), None)
+    if new_status is None and replied and ticket["status"] == "New":
+        new_status = "Open"
+    if new_status and new_status != ticket["status"]:
+        db.execute("UPDATE tickets SET status = ?, closed_at = " +
+                   ("datetime('now')" if new_status == "Closed" else "NULL") + " WHERE id = ?",
+                   (new_status, ticket["id"]))
+        event(f"Status: {ticket['status']} → {new_status} (by email from {who})")
+        if new_status == "Closed" and not replied:
+            hd.closing_email(db, ticket["id"], client=client)
+    if record:  # only commands, nothing changed
+        event(f"{who} emailed " + (" ".join("#" + c for c in sorted(commands)) or "about this ticket") + ".")
+    db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket["id"],))
+    return outcome
 
 
 def add_team_note(db, ticket, parsed, gmail_id):
@@ -370,7 +448,7 @@ def create_from_email(db, parsed, gmail_id, thread_id):
 # ---------------------------------------------------------------- sending
 
 
-def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=()):
+def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=(), html=None):
     msg = EmailMessage()
     msg["From"] = f'{cfg["mail_from_name"]} <{mailbox}>' if cfg["mail_from_name"] else mailbox
     msg["To"] = to
@@ -380,6 +458,8 @@ def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=())
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = " ".join(list(references) + [in_reply_to])
     msg.set_content(body)
+    if html:
+        emailformat.add_html(msg, html)
     return msg
 
 
@@ -392,18 +472,25 @@ def thread_headers(db, ticket_id):
     return (ids[-1] if ids else None), ids[:-1][-10:]
 
 
-def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None):
-    """Email `body` to the ticket's requester and record it on the ticket."""
+def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None, signer=None):
+    """Email `body` (with simple formatting) and the signature to the ticket's requester; record it.
+
+    `signer` is the name in the signature (whoever is replying); automatic emails have none.
+    """
     hd = _hd()
     ticket = hd.get_ticket(db, ticket_id)
     if not ticket["requester_email"]:
         raise gmail_api.GmailError("This ticket has no requester email address to reply to.")
+    text, markup = emailformat.compose(body, cfg, signer)
     in_reply_to, references = thread_headers(db, ticket_id)
-    msg = build_email(cfg, mailbox, ticket, ticket["requester_email"], body, in_reply_to, references)
+    msg = build_email(cfg, mailbox, ticket, ticket["requester_email"], text, in_reply_to, references, markup)
     gmail_id, thread_id = client.send(msg.as_bytes(), ticket["gmail_thread_id"])
+    # Kept as typed (formatting marks and all) plus the signature's text, as the ticket shows it.
+    signature = text[len(emailformat.to_text(body)):].strip()
+    stored = body.strip() + (f"\n\n{signature}" if signature else "")
     db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id)"
                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-               (ticket_id, kind, author, mailbox, body, msg["Message-ID"], gmail_id))
+               (ticket_id, kind, author, mailbox, stored, msg["Message-ID"], gmail_id))
     if thread_id and not ticket["gmail_thread_id"]:
         db.execute("UPDATE tickets SET gmail_thread_id = ? WHERE id = ?", (thread_id, ticket_id))
     db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket_id,))
@@ -411,9 +498,13 @@ def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None)
 
 # The automatic reply to a new ticket; editable on Help Desk → Email setup (blank there = this).
 DEFAULT_ACK = ("Hi {first_name},\n\n"
-               "Thanks, we've received your request and opened ticket #{ticket}: {subject}\n\n"
-               "To add details or photos, reply to this email.\n\n"
-               "{team}\n{school}")
+               "Thanks, we've received your request and opened ticket **#{ticket}: {subject}**\n\n"
+               "To add details or photos, reply to this email.")
+# The email sent when a ticket is closed; editable there too.
+DEFAULT_CLOSE = ("Hi {first_name},\n\n"
+                 "We've closed ticket **#{ticket}: {subject}**.\n\n"
+                 "If it isn't fixed, or something else comes up, just reply to this email and the ticket "
+                 "will reopen.")
 ACK_PLACEHOLDERS = {
     "first_name": "the requester's first name (or \"there\")", "name": "their full name",
     "email": "their email address", "ticket": "the ticket number", "subject": "the email's subject",
@@ -422,10 +513,10 @@ ACK_PLACEHOLDERS = {
 }
 
 
-def ack_text(template, values):
-    """Fill {placeholders} in an auto-reply; anything else in braces is left as typed."""
+def ack_text(template, values, default=None):
+    """Fill {placeholders} in an automatic email; anything else in braces is left as typed."""
     return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0),
-                  (template or "").strip() or DEFAULT_ACK)
+                  (template or "").strip() or default or DEFAULT_ACK)
 
 
 def ack_values(ticket_id, subject, from_name, from_email, cfg, today=None):
@@ -443,6 +534,15 @@ def send_acknowledgement(client, db, ticket_id, parsed, cfg, mailbox):
                     ack_values(ticket_id, ticket["subject"], parsed.get("from_name"), parsed.get("from_email"), cfg))
     send_on_ticket(client, db, ticket_id, body, cfg, mailbox, "auto", cfg["mail_from_name"])
     db.commit()
+
+
+def send_closing(client, db, ticket_id, cfg, mailbox):
+    """Tell the requester their ticket is closed (the closing email)."""
+    ticket = _hd().get_ticket(db, ticket_id)
+    body = ack_text(cfg.get("mail_close_template"),
+                    ack_values(ticket_id, ticket["subject"], ticket["requester_name"], ticket["requester_email"], cfg),
+                    DEFAULT_CLOSE)
+    send_on_ticket(client, db, ticket_id, body, cfg, mailbox, "closing", cfg["mail_from_name"])
 
 
 # ---------------------------------------------------------------- the IT team
@@ -478,8 +578,11 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed):
                ("Assigned to", ticket["assigned_to"] or "nobody yet")]
     text = (f"{heading}: #{ticket_id} {ticket['subject']}\n\n{parsed.get('body') or ''}\n\n"
             + "\n".join(f"{k}: {v}" for k, v in details if v) +
-            f"\n\nOpen the ticket: {ticket_url(ticket_id, cfg)}\n\n"
-            "Reply to this email to add an internal note to the ticket (the requester won't see it).")
+            f"\n\nOpen the ticket: {ticket_url(ticket_id, cfg)}\n\n" + (
+                "Reply to this email to add an internal note (add #reply to send it to the requester)."
+                if cfg.get("team_reply_mode") == "note" else
+                "Reply to this email to answer the requester from the help desk (add #note to keep it internal).")
+            + " #close closes the ticket; #waiting and #open set the status.")
     label = "New ticket" if what == "new" else "Reply on ticket"
     msg = build_team_email(cfg, mailbox, team, f"[Help Desk] {label} #{ticket_id}: {ticket['subject']}", text)
     try:

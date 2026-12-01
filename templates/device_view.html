@@ -58,6 +58,12 @@
 {% else %}<p class="muted">No tickets for this device.{% if report_mailto %} Staff can use <strong>Report a problem</strong>
   (top of the page) to email the help desk with this device's details.{% endif %}</p>{% endif %}
 
+{% if todoist_connected() %}
+<details class="todo-details"{% if request.args.get('todo') %} open{% endif %}>
+  <summary>Add a to-do for this device in Todoist</summary>
+  {% with todo_text = device_label(device) ~ ': ', todo_device = device.id %}{% include "_todoist_add.html" %}{% endwith %}
+</details>
+{% endif %}
 <h2>History</h2>
 {% if history %}
 <table class="history">
@@ -70,6 +76,7 @@
         {% if h.field == 'created' %}Added to inventory{% if h.new_value %} at {{ h.new_value }}{% endif %}
         {% elif h.field == 'is_batch' %}Changed to {{ 'a batch counted by quantity' if h.new_value == '1' else 'one device with an asset tag' }}
         {% elif h.field == 'ticket' %}{% if h.old_value %}{{ h.old_value }} {% endif %}{{ h.new_value }}
+        {% elif h.field == 'todoist' %}{{ h.new_value }}
         {% else %}<strong>{{ FIELD_LABELS.get(h.field, h.field) }}</strong>: {{ h.old_value or '(blank)' }} → {{ h.new_value or '(blank)' }}{% endif %}
       </td>
     </tr>

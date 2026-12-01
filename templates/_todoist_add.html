@@ -1,0 +1,19 @@
+{# Add a to-do in Todoist. Set todo_text, and todo_ticket or todo_device, before including. #}
+<form method="post" action="{{ url_for('helpdesk.todo_add') }}" class="side-box device-form todo-add" id="todoist">
+  <h2>Add to Todoist</h2>
+  <input type="hidden" name="next" value="{{ request.path }}#todoist">
+  {% if todo_ticket %}<input type="hidden" name="ticket_id" value="{{ todo_ticket }}">{% endif %}
+  {% if todo_device %}<input type="hidden" name="device_id" value="{{ todo_device }}">{% endif %}
+  <label>To-do<input name="content" value="{{ todo_text }}" required maxlength="500"></label>
+  <label>When
+    <input name="due" list="todo-when" placeholder="No date" autocomplete="off"></label>
+  <datalist id="todo-when"><option value="today"><option value="tomorrow"><option value="friday"><option value="next monday"><option value="in 2 weeks"></datalist>
+  <label>Priority
+    <select name="priority">
+      <option value="4">Priority 4 (none)</option><option value="3">Priority 3</option>
+      <option value="2">Priority 2</option><option value="1">Priority 1 (urgent)</option>
+    </select></label>
+  <p class="muted small-note">Goes to {{ todoist_project_name() or 'your Todoist Inbox' }}, with a link back here.
+    "When" can be anything Todoist understands, like "tomorrow 3pm" or "every monday".</p>
+  <div class="actions"><button type="submit" class="secondary">Add to Todoist</button></div>
+</form>

@@ -326,3 +326,29 @@ body.siren::after { content: ""; position: fixed; inset: 0; z-index: 51; pointer
 body.siren .board-alert { position: relative; z-index: 52; animation: siren-glow 0.7s ease-in-out infinite alternate; }
 @keyframes siren-glow { from { box-shadow: 0 0 0 0 rgba(229, 20, 20, 0.4); }
                         to { box-shadow: 0 0 28px 8px rgba(229, 20, 20, 0.85); } }
+
+/* Writing emails: formatting buttons and the preview (compose.js) */
+.compose-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.compose-tools .chip { font-size: 0.85em; padding: 2px 8px; }
+.compose-tools .tool-bold { font-weight: 700; } .compose-tools .tool-italic { font-style: italic; }
+.compose-tools .preview-toggle { margin-left: auto; } .compose-tools .preview-toggle.on { border-color: var(--accent); }
+.email-preview { grid-column: 1 / -1; }
+.email-preview iframe { width: 100%; min-height: 120px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.email-preview .preview-text { white-space: pre-wrap; font: inherit; background: var(--bg); border: 1px dashed var(--border);
+  border-radius: 8px; padding: 12px 14px; margin: 0; }
+.preview-note { margin: 4px 0; }
+textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
+.email-commands ul { margin: 4px 0 6px; padding-left: 20px; }
+.email-commands p { margin: 4px 0; }
+.message-body.formatted { white-space: normal; }
+.message-body.formatted p:last-child, .message-body.formatted ul:last-child { margin-bottom: 0 !important; }
+.message-body.formatted table { margin-top: 8px !important; }
+.message-body.formatted img { display: none; }
+.close-email { font-size: 0.92em; }
+/* Todoist: add a to-do (ticket, device, board) */
+.todo-details { margin: 16px 0; max-width: 520px; }
+.todo-details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.todo-details .todo-add { margin-top: 8px; }
+.todo-quick { display: flex; gap: 6px; margin: 0 0 8px; }
+.todo-quick input[name=content] { flex: 1; min-width: 0; }
+.todo-quick select { width: auto; }

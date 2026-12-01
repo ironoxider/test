@@ -8,6 +8,13 @@
     <option value="{{ NEW_OPTION }}">+ Add new…</option>
   </select>
 {%- endmacro %}
+{% macro close_email_box(hidden_until_closed) -%}
+  {% if mail.connected and ticket.requester_email and ticket.status != 'Closed' %}
+  <input type="hidden" name="notify_close_shown" value="1">
+  <label class="checkbox close-email{{ ' when-closing' if hidden_until_closed }}"><input type="checkbox" name="notify_close" value="1" {% if mail.mail_close_notify %}checked{% endif %}>
+    Email {{ ticket.requester_name or ticket.requester_email }} that it's closed</label>
+  {% endif %}
+{%- endmacro %}
 {% block content %}
 <p class="muted small-note"><a href="{{ url_for('helpdesk.queue') }}">← Help Desk</a></p>
 <div class="heading">
@@ -43,12 +50,13 @@
         <header>
           <strong>{{ m.author or ('Requester' if m.kind in ('description', 'incoming') else 'IT') }}</strong>
           <span class="muted">{{ {'description': 'reported', 'note': 'internal note by email' if m.gmail_id else 'internal note', 'reply': 'emailed the requester',
-            'incoming': 'replied by email', 'auto': 'automatic reply sent'}.get(m.kind, m.kind) }}
+            'incoming': 'replied by email', 'auto': 'automatic reply sent', 'closing': 'closing email sent'}.get(m.kind, m.kind) }}
             {%- if m.kind == 'description' and ticket.source == 'email' %} by email{% endif %}
             · {{ m.created_at|localtime }}</span>
           {% if m.gmail_id and mail.mailbox %}<a class="small-note gmail-link" href="https://mail.google.com/mail/u/{{ mail.mailbox }}/#all/{{ m.gmail_id }}" target="_blank" rel="noopener">View in Gmail</a>{% endif %}
         </header>
-        <div class="message-body">{{ m.body }}</div>
+        {% if m.kind in ('reply', 'auto', 'closing') %}<div class="message-body formatted">{{ m.body|email_format }}</div>
+        {% else %}<div class="message-body">{{ m.body }}</div>{% endif %}
       </article>
       {% endif %}
     {% endfor %}
@@ -56,7 +64,8 @@
     {% if mail.connected and ticket.requester_email %}
     <form method="post" action="{{ url_for('helpdesk.reply', ticket_id=ticket.id) }}" id="reply" class="note-form reply-form device-form">
       <label class="wide">Reply to {{ ticket.requester_name or ticket.requester_email }} by email
-        <textarea name="body" rows="5" placeholder="This is emailed to {{ ticket.requester_email }} from {{ mail.mailbox }}.">{{ reply_draft or '' }}</textarea>
+        <textarea name="body" rows="6" data-compose="reply" data-preview-url="{{ url_for('helpdesk.email_preview') }}"
+          placeholder="This is emailed to {{ ticket.requester_email }} from {{ mail.mailbox }}, with the signature added.">{{ reply_draft or '' }}</textarea>
       </label>
       <label>From{{ option_select('author', technicians, ticket.assigned_to, '(no name)', "IT staff member's name") }}</label>
       <label>Then
@@ -76,7 +85,8 @@
         <textarea name="body" rows="4" placeholder="What you found or did. Only IT sees notes."></textarea>
       </label>
       <label>From{{ option_select('author', technicians, ticket.assigned_to, '(IT)', "IT staff member's name") }}</label>
-      <label class="checkbox"><input type="checkbox" name="close" value="1"> Close the ticket too</label>
+      <label class="checkbox"><input type="checkbox" name="close" value="1" class="close-toggle"> Close the ticket too</label>
+      {{ close_email_box(true) }}
       <div class="actions wide"><button type="submit">Add note</button></div>
       {% if not mail.connected %}<p class="wide muted small-note">To reply by email, <a href="{{ url_for('helpdesk.email_setup') }}">connect the help desk mailbox</a>.</p>
       {% elif not ticket.requester_email %}<p class="wide muted small-note">Add the requester's email address (Details) to reply by email.</p>{% endif %}
@@ -87,8 +97,9 @@
     <form method="post" action="{{ url_for('helpdesk.update', ticket_id=ticket.id) }}" class="side-box device-form">
       <h2>Details</h2>
       <label>Status
-        <select name="status">{% for s in STATUSES_HD %}<option {% if ticket.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+        <select name="status" class="close-toggle">{% for s in STATUSES_HD %}<option {% if ticket.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
       </label>
+      {{ close_email_box(true) }}
       <label>Priority
         <select name="priority">{% for p in PRIORITIES %}<option {% if ticket.priority == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select>
       </label>
@@ -144,6 +155,10 @@
       </form>
     </section>
 
+    {% if todoist_connected() %}
+    {% with todo_text = '#' ~ ticket.id ~ ' ' ~ ticket.subject, todo_ticket = ticket.id %}{% include "_todoist_add.html" %}{% endwith %}
+    {% endif %}
+
     <form method="post" action="{{ url_for('helpdesk.delete', ticket_id=ticket.id) }}" class="side-delete"
           onsubmit="return confirm('Delete ticket #{{ ticket.id }} and its notes? This cannot be undone. (Closing it keeps the record.)');">
       <button type="submit" class="link danger small-note">Delete ticket</button>
@@ -151,4 +166,15 @@
   </aside>
 </div>
 <script src="{{ url_for('static', filename='device-form.js') }}"></script>
+<script src="{{ url_for('static', filename='compose.js') }}"></script>
+<script>
+// "Email the requester that it's closed" shows when the ticket is about to be closed.
+document.querySelectorAll(".close-toggle").forEach(function (control) {
+  const box = control.form.querySelector(".close-email.when-closing");
+  if (!box) return;
+  function update() { box.style.display = (control.type === "checkbox" ? control.checked : control.value === "Closed") ? "" : "none"; }
+  control.addEventListener("change", update);
+  update();
+});
+</script>
 {% endblock %}
