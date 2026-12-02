@@ -57,6 +57,8 @@ class FakeGmail:
         return name
 
     def list_ids(self, query, limit=50):
+        if query.startswith(f'label:"{mailsync.IMPORTED_LABEL}"'):  # what any copy has imported
+            return [m[0] for m in self.inbox if mailsync.IMPORTED_LABEL in m[3]][-limit:]
         return [m[0] for m in self.inbox if not m[3] & {mailsync.IMPORTED_LABEL, mailsync.SKIPPED_LABEL}]
 
     def get_raw(self, gmail_id):

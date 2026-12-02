@@ -290,6 +290,7 @@ def process_mailbox(client, db, cfg, mailbox):
     counts = {"new": 0, "replies": 0, "skipped": 0, "notes": 0}
     query = f'in:inbox -label:"{IMPORTED_LABEL}" -label:"{SKIPPED_LABEL}"'
     for gmail_id in client.list_ids(query):
+        db.execute("INSERT OR IGNORE INTO mail_seen (gmail_id) VALUES (?)", (gmail_id,))
         if db.execute("SELECT 1 FROM ticket_messages WHERE gmail_id = ?", (gmail_id,)).fetchone():
             client.add_label(gmail_id, imported)  # imported before, label didn't stick
             continue
@@ -331,7 +332,30 @@ def process_mailbox(client, db, cfg, mailbox):
                 notify_team(client, db, ticket_id, "new", cfg, mailbox, parsed)
         db.commit()
         client.add_label(gmail_id, imported)
+    db.commit()
+    counts["elsewhere"] = imported_elsewhere(client, db)
     return counts
+
+
+def imported_elsewhere(client, db):
+    """How many recent emails in the mailbox were imported by a different copy of Device Inventory.
+
+    Each copy labels what it imports, and this copy remembers what it took (mail_seen). Mail it
+    never took but that's labelled "Imported" was taken by another copy: that copy makes its own
+    tickets and sends its own replies, and this one never sees them.
+    """
+    path = current_app.config["SETTINGS_PATH"]
+    since = app_settings.load(path).get("mail_seen_since")
+    if not since:
+        app_settings.update(path, mail_seen_since=int(time.time()))  # only mail from now on counts
+        return 0
+    try:
+        # The last day only, so the warning clears once the other copy is stopped.
+        after = max(int(since), int(time.time()) - 86400)
+        ids = client.list_ids(f'label:"{IMPORTED_LABEL}" after:{after}', 25)
+    except gmail_api.GmailError:
+        return 0
+    return sum(1 for i in ids if not db.execute("SELECT 1 FROM mail_seen WHERE gmail_id = ?", (i,)).fetchone())
 
 
 COMMAND_RE = re.compile(r"(?<![\w#&/])#(close|closed|waiting|wait|open|reopen|note|internal|reply)\b", re.I)
@@ -476,6 +500,7 @@ def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=(),
     msg["To"] = to
     msg["Subject"] = f"Re: [Ticket #{ticket['id']}] {ticket['subject']}"
     msg["Message-ID"] = make_msgid(domain=mailbox.split("@")[-1])
+    msg["X-Device-Inventory"] = sender_tag()
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = " ".join(list(references) + [in_reply_to])
@@ -492,6 +517,12 @@ def sent_message_id(client, gmail_id, ours):
         return client.header(gmail_id, "Message-ID") or ours
     except (gmail_api.GmailError, AttributeError):
         return ours
+
+
+def sender_tag():
+    """Which copy sent an email (Gmail: ⋮ → Show original), e.g. "2.9.2 on IT-VM"."""
+    import socket
+    return f"{app_settings.APP_VERSION} on {socket.gethostname() or 'this computer'}"
 
 
 def thread_headers(db, ticket_id):
@@ -586,6 +617,7 @@ def build_team_email(cfg, mailbox, to, subject, text, html=None):
     msg["To"] = ", ".join(to)
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=mailbox.split("@")[-1])
+    msg["X-Device-Inventory"] = sender_tag()
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")

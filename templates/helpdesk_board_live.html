@@ -76,6 +76,7 @@
     </section>
     {% endif %}
   </div>
+  {% include "_other_copy_warning.html" %}
   <p class="board-foot muted">
     {% if mail.connected and mail.mail_enabled %}Email to {{ mail.mailbox }} is checked every {{ mail.mail_interval }} min{% if mail.last_check %}, last {{ mail.last_check|ago }}{% endif %}.
       {% if mail.last_error %}<span class="error-text">Last check failed: {{ mail.last_error }}</span>{% endif %}

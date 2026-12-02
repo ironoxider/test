@@ -171,3 +171,38 @@ def test_team_reply_to_a_deleted_ticket_is_not_a_new_ticket(app, client, gmail):
                              sender="IT Two <it2@thehudsonschool.org>", msg_id="<m4@x>"), thread="t-x")
     check(client)
     assert tickets(app) == 0
+
+
+# ------------------------------------------------------------------ two copies reading one mailbox (2.9.2)
+
+
+def test_warns_when_another_copy_reads_the_mailbox(app, client, gmail, tmp_path):
+    import gmail_api
+    from app import create_app
+    check(client)  # the first check starts counting from now
+    assert "Another copy of Device Inventory" not in check(client)
+    # A second install (its own database) connected to the same mailbox takes the next email.
+    other = create_app({"TESTING": True, "DATABASE": str(tmp_path / "other" / "t.db")})
+    gmail_api.save_secrets(os.path.dirname(other.config["DATABASE"]),
+                           {"client_id": "i", "client_secret": "s", "refresh_token": "r"})
+    app_settings.update(other.config["SETTINGS_PATH"], mail_mailbox="helpdesk-test@thehudsonschool.org",
+                        mail_enabled=True)
+    gmail.deliver(make_email(msg_id="<elsewhere@x>"))
+    check(other.test_client())
+    assert tickets(app) == 0
+    page = check(client)
+    assert "Another copy of Device Inventory is also reading helpdesk-test@thehudsonschool.org" in page
+    assert "1 recent email was taken" in page
+    assert "Another copy" in text_of(client.get("/helpdesk/board/live"))
+    # Emails say which copy sent them.
+    sent = parse(gmail.sent[-1][0])
+    assert sent["X-Device-Inventory"].startswith(app_settings.APP_VERSION + " on ")
+    # Mail this copy imported itself doesn't count.
+    gmail.deliver(make_email(msg_id="<mine@x>", subject="Wifi down"), thread="t9")
+    assert tickets(app) == 0
+    page = check(client)
+    assert tickets(app) == 1 and "1 recent email was taken" in page
+
+
+def text_of(resp):
+    return resp.data.decode()

@@ -1,0 +1,11 @@
+{# Shown when another copy of Device Inventory is reading the same mailbox (mailsync.imported_elsewhere). #}
+{% if mail.connected and mail.last_result and mail.last_result.elsewhere %}
+<div class="flash error other-copy">
+  <strong>Another copy of Device Inventory is also reading {{ mail.mailbox }}.</strong>
+  {{ mail.last_result.elsewhere }} recent email{{ 's were' if mail.last_result.elsewhere != 1 else ' was' }} taken from the
+  mailbox by a different computer (or an older install) instead of this one, so those tickets, replies and automatic
+  emails happen there and never show up here. On every other computer where Device Inventory runs, open Help Desk →
+  Email setup and click <strong>Disconnect</strong>, or quit it there. (To see which computer sent an email: open it in
+  Gmail, ⋮ → Show original, and look for "X-Device-Inventory".)
+</div>
+{% endif %}

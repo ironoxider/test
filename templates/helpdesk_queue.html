@@ -21,6 +21,7 @@
   <a class="stat {{ 'alert' if counts.urgent }}" href="{{ url_for('helpdesk.queue', sort='priority') }}"><strong>{{ counts.urgent or 0 }}</strong><span>High or urgent</span></a>
 </section>
 
+{% include "_other_copy_warning.html" %}
 <div class="mail-line muted small-note">
   {% if mail.connected and mail.mail_enabled %}
     Email: new mail to <strong>{{ mail.mailbox }}</strong> becomes tickets{% if mail.last_check %}; last checked {{ mail.last_check|ago }}{% endif %}.

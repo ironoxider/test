@@ -105,3 +105,10 @@ CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_
 CREATE INDEX IF NOT EXISTS idx_ticket_messages_message_id ON ticket_messages(message_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_messages_gmail ON ticket_messages(gmail_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_thread ON tickets(gmail_thread_id);
+
+-- Every email this copy of Device Inventory took from the mailbox (imported or skipped), so it can
+-- tell when another copy is reading the same mailbox.
+CREATE TABLE IF NOT EXISTS mail_seen (
+    gmail_id TEXT PRIMARY KEY,
+    seen_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
