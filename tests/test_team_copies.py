@@ -117,3 +117,57 @@ def test_replying_to_a_copy_still_works(app, client, gmail):
     check(client)
     note = db_for(app).execute("SELECT author, body FROM ticket_messages WHERE kind = 'note'").fetchone()
     assert tuple(note) == ("IT Two", "Thanks, I'll help.")
+
+
+# ------------------------------------------------------------------ matching a team member's reply (2.9.1)
+# Gmail gives every email it sends its own Message-ID, and a team notification is its own Gmail
+# conversation, so a team member's reply must still be matched to the ticket.
+
+def notification(gmail, address=IT2):
+    """(Gmail's Message-ID, Gmail thread id) of the new-ticket email to a team member."""
+    for i, (raw, _) in enumerate(gmail.sent, 1):
+        msg = parse(raw)
+        if address in str(msg["To"]) and "New ticket #1" in str(msg["Subject"]):
+            return msg["Message-ID"], gmail.threads[f"s{i}"]
+
+
+def tickets(app):
+    return db_for(app).execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
+
+
+def test_reply_matched_by_subject_alone(app, client, gmail):
+    new_ticket(client, gmail)
+    gmail.deliver(make_email(subject="Re: [Help Desk] New ticket #1: Projector in W401 won't turn on",
+                             body="Heading over now.", sender="IT Two <it2@thehudsonschool.org>", msg_id="<m1@x>"),
+                  thread="t-their-own")
+    check(client)
+    assert tickets(app) == 1
+    assert plain(to_requester(gmail)[-1]).startswith("Heading over now.")
+
+
+def test_reply_matched_by_the_notification_conversation(app, client, gmail):
+    new_ticket(client, gmail)
+    _, thread = notification(gmail)
+    gmail.deliver(make_email(subject="Re: projector", body="Heading over now.",
+                             sender="IT Two <it2@thehudsonschool.org>", msg_id="<m2@x>"), thread=thread)
+    check(client)
+    assert tickets(app) == 1 and plain(to_requester(gmail)[-1]).startswith("Heading over now.")
+
+
+def test_reply_matched_by_gmails_message_id(app, client, gmail):
+    new_ticket(client, gmail)
+    gmail_id, _ = notification(gmail)
+    assert gmail_id.startswith("<gmail-sent-")  # not the id Device Inventory wrote
+    gmail.deliver(make_email(subject="Re: projector", body="Heading over now.", in_reply_to=gmail_id,
+                             sender="IT Two <it2@thehudsonschool.org>", msg_id="<m3@x>"), thread="t-other")
+    check(client)
+    assert tickets(app) == 1 and plain(to_requester(gmail)[-1]).startswith("Heading over now.")
+
+
+def test_team_reply_to_a_deleted_ticket_is_not_a_new_ticket(app, client, gmail):
+    new_ticket(client, gmail)
+    client.post("/helpdesk/1/delete")
+    gmail.deliver(make_email(subject="Re: [Help Desk] New ticket #1: Projector", body="Done.",
+                             sender="IT Two <it2@thehudsonschool.org>", msg_id="<m4@x>"), thread="t-x")
+    check(client)
+    assert tickets(app) == 0

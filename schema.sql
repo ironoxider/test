@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
     body         TEXT NOT NULL,
     message_id   TEXT,  -- the email's Message-ID header, to match replies
     gmail_id     TEXT,  -- Gmail's id for the email, so it's only imported once
+    gmail_thread_id TEXT,  -- the Gmail conversation an email we sent is in (team emails have their own)
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

@@ -194,7 +194,7 @@ def init_db():
     old_tickets = rename_v1_tickets(db)
     add_missing_columns(db, {"tickets": ["gmail_thread_id", "unread INTEGER NOT NULL DEFAULT 0",
                                          "alerted_at", "alert_reason"],
-                             "ticket_messages": ["author_email", "message_id", "gmail_id"]})
+                             "ticket_messages": ["author_email", "message_id", "gmail_id", "gmail_thread_id"]})
     db.executescript(schema)
     if old_tickets:
         copy_v1_tickets(db)

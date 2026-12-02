@@ -1,3 +1,5 @@
+import email
+import email.policy
 import io
 import json
 import os
@@ -45,6 +47,7 @@ class FakeGmail:
     def __init__(self):
         self.inbox = []      # [gmail id, raw, thread id, labels]
         self.sent = []
+        self.threads = {}    # sent gmail id -> thread id
         self.fail_send = False
 
     def deliver(self, raw, thread="t1"):
@@ -67,10 +70,20 @@ class FakeGmail:
         return next(m for m in self.inbox if m[0] == gmail_id)[3]
 
     def send(self, raw, thread_id=None):
+        """Like Gmail: the email gets Gmail's own Message-ID, and a new email starts its own conversation."""
         if self.fail_send:
             raise gmail_api.GmailError("Google returned an error (500): backend error")
-        self.sent.append((raw, thread_id))
-        return f"s{len(self.sent)}", thread_id or "t-new"
+        n = len(self.sent) + 1
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        del msg["Message-ID"]
+        msg["Message-ID"] = f"<gmail-sent-{n}@mail.gmail.com>"
+        self.sent.append((msg.as_bytes(), thread_id))
+        self.threads[f"s{n}"] = thread_id or f"t-sent{n}"
+        return f"s{n}", self.threads[f"s{n}"]
+
+    def header(self, gmail_id, name):
+        raw = next(r for i, (r, _) in enumerate(self.sent, 1) if f"s{i}" == gmail_id)
+        return email.message_from_bytes(raw, policy=email.policy.default)[name]
 
     def address(self):
         return MAILBOX

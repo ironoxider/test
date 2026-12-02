@@ -192,6 +192,14 @@ class GmailClient:
     def add_label(self, message_id, label_id):
         self._call(f"/messages/{message_id}/modify", {"addLabelIds": [label_id]})
 
+    def header(self, message_id, name):
+        """One header of a message as Gmail has it (Gmail gives sent mail its own Message-ID)."""
+        msg = self._call(f"/messages/{message_id}", params={"format": "metadata", "metadataHeaders": name})
+        for h in (msg.get("payload") or {}).get("headers") or []:
+            if h.get("name", "").lower() == name.lower():
+                return h.get("value")
+        return None
+
     def send(self, raw_bytes, thread_id=None):
         """Send a message; returns (Gmail message id, thread id)."""
         body = {"raw": base64.urlsafe_b64encode(raw_bytes).decode()}

@@ -31,6 +31,8 @@ import gmail_api
 IMPORTED_LABEL = "Help Desk/Imported"
 SKIPPED_LABEL = "Help Desk/Skipped"
 TICKET_TAG_RE = re.compile(r"\[Ticket #(\d+)\]", re.I)
+# The IT team's emails: "[Help Desk] New ticket #12: …", "… Reply sent on ticket #12: …", "… Closed ticket #12: …"
+TEAM_TAG_RE = re.compile(r"\[Help Desk\][^#\[\]]*?#(\d+)\b", re.I)
 MAX_BODY = 20000
 DEFAULTS = {"mail_enabled": False, "mail_interval": 2, "mail_auto_reply": True,
             "mail_allowed_domain": "thehudsonschool.org", "mail_from_name": "IT Help Desk",
@@ -236,13 +238,19 @@ def parse_message(raw):
 
 def find_ticket(db, parsed, thread_id):
     """The ticket an incoming email belongs to, if any."""
-    m = TICKET_TAG_RE.search(parsed["subject"])
-    if m:
-        row = db.execute("SELECT * FROM tickets WHERE id = ?", (int(m.group(1)),)).fetchone()
-        if row:
-            return row
+    for pattern in (TICKET_TAG_RE, TEAM_TAG_RE):
+        m = pattern.search(parsed["subject"])
+        if m:
+            row = db.execute("SELECT * FROM tickets WHERE id = ?", (int(m.group(1)),)).fetchone()
+            if row:
+                return row
     if thread_id:
         row = db.execute("SELECT * FROM tickets WHERE gmail_thread_id = ?", (thread_id,)).fetchone()
+        if row:
+            return row
+        # A conversation one of our emails started (e.g. a team notification, which is its own thread).
+        row = db.execute("SELECT t.* FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id"
+                         " WHERE m.gmail_thread_id = ? ORDER BY m.id DESC LIMIT 1", (thread_id,)).fetchone()
         if row:
             return row
     for ref in parsed["references"]:
@@ -295,6 +303,11 @@ def process_mailbox(client, db, cfg, mailbox):
             counts["skipped"] += 1
             continue
         team = team_addresses(cfg)
+        if not ticket and parsed["from_email"] in team and TEAM_TAG_RE.search(parsed["subject"]):
+            # A team member answering a help desk email whose ticket is gone: not a new ticket.
+            client.add_label(gmail_id, skipped_label)
+            counts["skipped"] += 1
+            continue
         if ticket and parsed["from_email"] in team and parsed["from_email"] != (ticket["requester_email"] or "").lower():
             # An IT team member replying (usually to a notification): sent on to the requester, or a note.
             what = team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox)
@@ -472,6 +485,15 @@ def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=(),
     return msg
 
 
+def sent_message_id(client, gmail_id, ours):
+    """The Message-ID an email we sent really has: Gmail replaces ours with its own, and replies
+    refer to Gmail's. Falls back to ours if Gmail can't be asked."""
+    try:
+        return client.header(gmail_id, "Message-ID") or ours
+    except (gmail_api.GmailError, AttributeError):
+        return ours
+
+
 def thread_headers(db, ticket_id):
     """In-Reply-To and References for the next email on a ticket, so mail apps thread it."""
     ids = [r["message_id"] for r in db.execute(
@@ -494,12 +516,13 @@ def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None,
     in_reply_to, references = thread_headers(db, ticket_id)
     msg = build_email(cfg, mailbox, ticket, ticket["requester_email"], text, in_reply_to, references, markup)
     gmail_id, thread_id = client.send(msg.as_bytes(), ticket["gmail_thread_id"])
+    message_id = sent_message_id(client, gmail_id, msg["Message-ID"])
     # Kept as typed (formatting marks and all) plus the signature's text, as the ticket shows it.
     signature = text[len(emailformat.to_text(body)):].strip()
     stored = body.strip() + (f"\n\n{signature}" if signature else "")
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id)"
-               " VALUES (?, ?, ?, ?, ?, ?, ?)",
-               (ticket_id, kind, author, mailbox, stored, msg["Message-ID"], gmail_id))
+    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+               " gmail_thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               (ticket_id, kind, author, mailbox, stored, message_id, gmail_id, thread_id))
     if thread_id and not ticket["gmail_thread_id"]:
         db.execute("UPDATE tickets SET gmail_thread_id = ? WHERE id = ?", (thread_id, ticket_id))
     db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket_id,))
@@ -605,14 +628,15 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed, also_skip=())
             + " #close closes the ticket; #waiting and #open set the status.")
     msg = build_team_email(cfg, mailbox, team, f"[Help Desk] {label} #{ticket_id}: {ticket['subject']}", text)
     try:
-        gmail_id, _ = client.send(msg.as_bytes())
+        gmail_id, thread_id = client.send(msg.as_bytes())
     except gmail_api.GmailError as e:
         hd.add_message(db, ticket_id, "event", f"Couldn't email the IT team: {e}")
         return
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id)"
-               " VALUES (?, 'notify', ?, ?, ?, ?, ?)",
+    # Kept so a team member's reply is matched to the ticket (by conversation or Message-ID).
+    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+               " gmail_thread_id) VALUES (?, 'notify', ?, ?, ?, ?, ?, ?)",
                (ticket_id, cfg["mail_from_name"], mailbox, f"Emailed the IT team ({', '.join(team)}).",
-                msg["Message-ID"], gmail_id))
+                sent_message_id(client, gmail_id, msg["Message-ID"]), gmail_id, thread_id))
 
 
 def team_heads_up(db, ticket_id, what, who=None, who_email=None, body="", client=None, also_skip=()):
