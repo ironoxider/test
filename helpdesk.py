@@ -220,6 +220,20 @@ def closing_email(db, ticket_id, client=None, wanted=None):
         return False
 
 
+def closing_summary(db, ticket_id, emailed, reply=None, note=None):
+    """What the team's "closed" email says about it."""
+    parts = [f"Note: {note}"] if note else []
+    if reply:
+        parts.append("Their last reply to the requester:\n\n" + emailformat.to_text(reply))
+    elif emailed:
+        row = db.execute("SELECT body FROM ticket_messages WHERE ticket_id = ? AND kind = 'closing'"
+                         " ORDER BY id DESC LIMIT 1", (ticket_id,)).fetchone()
+        parts.append("The requester was emailed:\n\n" + emailformat.to_text(row["body"] if row else ""))
+    else:
+        parts.append("The requester wasn't emailed.")
+    return "\n\n".join(parts)
+
+
 def close_wanted(form):
     """The "Email the requester" box beside Close: None when the form didn't show it (use the setting)."""
     return bool(form.get("notify_close")) if form.get("notify_close_shown") else None
@@ -432,6 +446,7 @@ def update(ticket_id):
         db.commit()
         if changed.get("status") == "Closed":
             emailed = closing_email(db, ticket_id, wanted=close_wanted(f))
+            mailsync.team_heads_up(db, ticket_id, "closed", body=closing_summary(db, ticket_id, emailed))
             db.commit()
             flash(f"Closed ticket #{ticket_id}" + (f" and emailed {ticket['requester_email']}." if emailed else "."),
                   "success")
@@ -457,6 +472,8 @@ def note(ticket_id):
         add_message(db, ticket_id, "event", f"Status: {ticket['status']} → Closed")
         db.commit()
         emailed = closing_email(db, ticket_id, wanted=close_wanted(request.form))
+        mailsync.team_heads_up(db, ticket_id, "closed", author,
+                               body=closing_summary(db, ticket_id, emailed, note=body))
     elif ticket["status"] == "New":
         # Someone is working on it now.
         db.execute("UPDATE tickets SET status = 'Open' WHERE id = ?", (ticket_id,))
@@ -545,6 +562,12 @@ def reply(ticket_id):
                    (new_status, ticket_id))
         add_message(db, ticket_id, "event", f"Status: {ticket['status']} → {new_status}")
     db.commit()
+    # The rest of the team gets a copy (one email that says it's closed, if the reply closed it).
+    if new_status == "Closed":
+        mailsync.team_heads_up(db, ticket_id, "closed", author, body=closing_summary(db, ticket_id, False, reply=body))
+    else:
+        mailsync.team_heads_up(db, ticket_id, "sent", author, body=emailformat.to_text(body))
+    db.commit()
     flash(f"Reply sent to {ticket['requester_email']}.", "success")
     return redirect(url_for("helpdesk.view", ticket_id=ticket_id) + "#reply")
 
@@ -616,6 +639,7 @@ def email_setup():
                 return redirect(url_for("helpdesk.email_setup") + "#team")
             changes |= {"mail_team": ", ".join(mailsync.team_addresses({"mail_team": team_text})),
                         "notify_new": bool(f.get("notify_new")), "notify_replies": bool(f.get("notify_replies")),
+                        "notify_sent": bool(f.get("notify_sent")), "notify_closed": bool(f.get("notify_closed")),
                         "digest_enabled": bool(f.get("digest_enabled")), "digest_time": digest_time,
                         "digest_weekdays": bool(f.get("digest_weekdays")), "mail_link_base": link}
         mailbox = (core.clean(f.get("mail_mailbox")) or "").lower()

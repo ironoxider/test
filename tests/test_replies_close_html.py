@@ -73,7 +73,7 @@ def html_part(msg):
 def new_ticket(client, gmail):
     gmail.deliver(make_email())
     check(client)
-    return len(gmail.sent)
+    return len(to_requester(gmail))
 
 
 def notice_id(gmail):
@@ -167,19 +167,19 @@ def test_closing_sends_the_closing_email(app, client, gmail):
     assert "We've closed ticket #1: Projector in W401 won't turn on." in plain(msg)
     assert "<strong>#1: Projector in W401 won&#x27;t turn on</strong>" in html_part(msg)
     kinds = [r["kind"] for r in db_for(app).execute("SELECT kind FROM ticket_messages ORDER BY id")]
-    assert kinds[-1] == "closing"
+    assert kinds[-2:] == ["closing", "notify"]  # then the team heard
     assert "closing email sent" in text(client.get("/helpdesk/1"))
 
 
 def test_closing_email_can_be_skipped_or_turned_off(app, client, gmail):
     sent = new_ticket(client, gmail)
     client.post("/helpdesk/1/update", data={"status": "Closed", "notify_close_shown": "1"})  # box unticked
-    assert len(gmail.sent) == sent
+    assert len(to_requester(gmail)) == sent
     client.post("/helpdesk/1/update", data={"status": "Open"})
     client.post("/helpdesk/email", data={"mail_mailbox": MAILBOX, "mail_close_template": "Bye {first_name}"})
     assert app_settings.load(app.config["SETTINGS_PATH"])["mail_close_notify"] is False
     client.post("/helpdesk/1/update", data={"status": "Closed"})
-    assert len(gmail.sent) == sent
+    assert len(to_requester(gmail)) == sent
     client.post("/helpdesk/1/update", data={"status": "Open"})
     client.post("/helpdesk/email", data={"mail_mailbox": MAILBOX, "mail_close_template": "Bye {first_name}",
                                          "mail_close_notify": "1"})
@@ -190,14 +190,14 @@ def test_closing_email_can_be_skipped_or_turned_off(app, client, gmail):
 def test_reply_that_closes_sends_only_the_reply(app, client, gmail):
     sent = new_ticket(client, gmail)
     client.post("/helpdesk/1/reply", data={"body": "All set.", "then": "Closed"})
-    assert len(gmail.sent) == sent + 1
+    assert len(to_requester(gmail)) == sent + 1
     assert db_for(app).execute("SELECT status FROM tickets").fetchone()[0] == "Closed"
 
 
 def test_closing_without_email_or_when_sending_fails(app, client, gmail):
     client.post("/helpdesk/new", data={"subject": "Typed in by IT"})
     client.post("/helpdesk/1/update", data={"status": "Closed"})
-    assert not gmail.sent
+    assert not to_requester(gmail)
     new_ticket(client, gmail)
     gmail.fail_send = True
     resp = client.post("/helpdesk/2/update", data={"status": "Closed"}, follow_redirects=True)
@@ -211,10 +211,10 @@ def test_closing_without_email_or_when_sending_fails(app, client, gmail):
 def test_team_reply_goes_to_the_requester(app, client, gmail):
     new_ticket(client, gmail)
     team_reply(gmail, "Hi Grace, I'll be there at **10**.")
-    sent = len(gmail.sent)
+    sent = len(to_requester(gmail))
     check(client)
     msg = to_requester(gmail)[-1]
-    assert len(gmail.sent) == sent + 1
+    assert len(to_requester(gmail)) == sent + 1
     assert msg["Subject"] == "Re: [Ticket #1] Projector in W401 won't turn on"
     assert plain(msg).startswith("Hi Grace, I'll be there at 10.") and "Rafael Ortiz\nIT Help Desk" in plain(msg)
     assert msg["From"] == f"IT Help Desk <{MAILBOX}>"
@@ -224,7 +224,7 @@ def test_team_reply_goes_to_the_requester(app, client, gmail):
     assert ("reply", "Rafael Ortiz") in [(r["kind"], r["author"]) for r in rows]
     assert any("sent on to ghopper@thehudsonschool.org" in r["body"] for r in rows)
     check(client)  # not imported twice
-    assert len(gmail.sent) == sent + 1
+    assert len(to_requester(gmail)) == sent + 1
 
 
 def test_close_command_alone_sends_the_closing_email(app, client, gmail):
@@ -242,9 +242,9 @@ def test_close_command_alone_sends_the_closing_email(app, client, gmail):
 def test_reply_with_close_command_sends_reply_only(app, client, gmail):
     new_ticket(client, gmail)
     team_reply(gmail, "Replaced the bulb, it works now.\n\n#close")
-    sent = len(gmail.sent)
+    sent = len(to_requester(gmail))
     check(client)
-    assert len(gmail.sent) == sent + 1
+    assert len(to_requester(gmail)) == sent + 1
     body = plain(to_requester(gmail)[-1])
     assert body.startswith("Replaced the bulb, it works now.\n\nRafael") and "#close" not in body
     assert db_for(app).execute("SELECT status FROM tickets").fetchone()[0] == "Closed"
@@ -252,11 +252,11 @@ def test_reply_with_close_command_sends_reply_only(app, client, gmail):
 
 def test_note_and_waiting_commands_and_note_mode(app, client, gmail):
     new_ticket(client, gmail)
-    sent = len(gmail.sent)
+    sent = len(to_requester(gmail))
     team_reply(gmail, "Ordered a new lamp. #note #waiting")
     check(client)
     db = db_for(app)
-    assert len(gmail.sent) == sent
+    assert len(to_requester(gmail)) == sent
     assert db.execute("SELECT status FROM tickets").fetchone()[0] == "Waiting"
     note = db.execute("SELECT body FROM ticket_messages WHERE kind = 'note'").fetchone()[0]
     assert note == "Ordered a new lamp."
@@ -265,15 +265,15 @@ def test_note_and_waiting_commands_and_note_mode(app, client, gmail):
     team_reply(gmail, "Internal only.", msg_id="<t2@x>")
     team_reply(gmail, "#reply The lamp arrives Friday.", msg_id="<t3@x>")
     check(client)
-    assert len(gmail.sent) == sent + 1 and plain(to_requester(gmail)[-1]).startswith("The lamp arrives Friday.")
+    assert len(to_requester(gmail)) == sent + 1 and plain(to_requester(gmail)[-1]).startswith("The lamp arrives Friday.")
 
 
 def test_reply_all_is_only_recorded_and_failures_become_notes(app, client, gmail):
     new_ticket(client, gmail)
-    sent = len(gmail.sent)
+    sent = len(to_requester(gmail))
     team_reply(gmail, "Coming now.", cc="Grace Hopper <ghopper@thehudsonschool.org>")
     check(client)
-    assert len(gmail.sent) == sent
+    assert len(to_requester(gmail)) == sent
     row = db_for(app).execute("SELECT kind, body FROM ticket_messages WHERE body = 'Coming now.'").fetchone()
     assert row["kind"] == "reply"
     gmail.fail_send = True

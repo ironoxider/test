@@ -92,6 +92,9 @@ server to set up.
     notes). Commands anywhere in the reply: `#close` (with no other text, the requester gets the closing
     email), `#waiting`, `#open`, `#note` (keep it internal) and `#reply` (send it on). "Reply all" that already
     reached the requester is only recorded; attachments aren't passed on.
+  - **The rest of the team gets a copy** when someone in IT replies to a requester (from a ticket or by email)
+    and when a ticket is closed (by anyone, any way), saying what the requester was told. Whoever did it isn't
+    sent their own copy when their address is known (replies by email). Both can be turned off on Email setup.
   - **Daily digest**: at a set time (weekdays only, if you like) the team gets one email listing every open ticket
     by priority, with links; **Send the digest now** shows what it looks like.
   - Links in these emails use this computer's network address, so they open on other computers while Device

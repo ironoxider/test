@@ -41,7 +41,9 @@ DEFAULTS = {"mail_enabled": False, "mail_interval": 2, "mail_auto_reply": True,
             # The email a requester gets when their ticket is closed (blank template = the standard one).
             "mail_close_notify": True, "mail_close_template": "",
             # An IT team member's email reply on a ticket: "requester" (sent on to them) or "note" (internal).
-            "team_reply_mode": "requester"}
+            "team_reply_mode": "requester",
+            # Tell the rest of the team when someone in IT replies to a requester, and when a ticket is closed.
+            "notify_sent": True, "notify_closed": True}
 
 _check_lock = threading.Lock()
 
@@ -375,6 +377,7 @@ def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
             hd.add_message(db, ticket["id"], "event",
                            f"{who}'s email reply couldn't be sent to the requester ({e}); it's kept as a note.")
             outcome = "note"
+    reply_text = text if replied else None
     new_status = next((s for c, s in (("close", "Closed"), ("waiting", "Waiting"), ("open", "Open"))
                        if c in commands), None)
     if new_status is None and replied and ticket["status"] == "New":
@@ -384,8 +387,14 @@ def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
                    ("datetime('now')" if new_status == "Closed" else "NULL") + " WHERE id = ?",
                    (new_status, ticket["id"]))
         event(f"Status: {ticket['status']} → {new_status} (by email from {who})")
-        if new_status == "Closed" and not replied:
-            hd.closing_email(db, ticket["id"], client=client)
+        if new_status == "Closed":
+            emailed = False if replied else hd.closing_email(db, ticket["id"], client=client)
+            team_heads_up(db, ticket["id"], "closed", who, parsed["from_email"],
+                          hd.closing_summary(db, ticket["id"], emailed, reply=reply_text), client, parsed["to"])
+            reply_text = None  # the closing notice includes it
+    if reply_text:
+        team_heads_up(db, ticket["id"], "sent", who, parsed["from_email"], emailformat.to_text(reply_text),
+                      client, parsed["to"])
     if record:  # only commands, nothing changed
         event(f"{who} emailed " + (" ".join("#" + c for c in sorted(commands)) or "about this ticket") + ".")
     db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket["id"],))
@@ -560,19 +569,30 @@ def build_team_email(cfg, mailbox, to, subject, text, html=None):
     return msg
 
 
-def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed):
-    """Email the IT team about a new ticket ("new") or a requester's reply ("reply").
+TEAM_NOTICES = {  # what: (subject label, heading)
+    "new": ("New ticket", "New ticket from {who}"),
+    "reply": ("Reply on ticket", "{who} replied"),
+    "sent": ("Reply sent on ticket", "{who} replied to {requester}"),
+    "closed": ("Closed ticket", "{who} closed the ticket"),
+}
 
-    Its Message-ID is kept on the ticket, so a team member's reply to it becomes an internal note.
+
+def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed, also_skip=()):
+    """Email the IT team about a ticket: "new", a requester's "reply", IT's reply "sent" to the
+    requester, or "closed". `parsed` gives who (from_name/from_email, who isn't emailed) and the body.
+
+    Its Message-ID is kept on the ticket, so a team member's reply to it is handled (team_email).
     """
     hd = _hd()
-    team = [a for a in team_addresses(cfg) if a != (parsed.get("from_email") or "")]
+    skip = {parsed.get("from_email") or ""} | {a.lower() for a in also_skip}
+    team = [a for a in team_addresses(cfg) if a not in skip]
     if not team:
         return
     ticket = hd.get_ticket(db, ticket_id)
     devices = ", ".join(core.device_label(d) for d in hd.linked_devices(db, ticket_id))
-    who = parsed.get("from_name") or parsed.get("from_email") or "Someone"
-    heading = f"New ticket from {who}" if what == "new" else f"{who} replied"
+    who = parsed.get("from_name") or parsed.get("from_email") or ("Someone in IT" if what in ("sent", "closed") else "Someone")
+    label, heading = TEAM_NOTICES[what]
+    heading = heading.format(who=who, requester=ticket["requester_name"] or ticket["requester_email"] or "the requester")
     details = [("Requester", f"{ticket['requester_name'] or ''} <{ticket['requester_email'] or ''}>".strip()),
                ("Location", ticket["location"]), ("Devices", devices), ("Priority", ticket["priority"]),
                ("Assigned to", ticket["assigned_to"] or "nobody yet")]
@@ -583,7 +603,6 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed):
                 if cfg.get("team_reply_mode") == "note" else
                 "Reply to this email to answer the requester from the help desk (add #note to keep it internal).")
             + " #close closes the ticket; #waiting and #open set the status.")
-    label = "New ticket" if what == "new" else "Reply on ticket"
     msg = build_team_email(cfg, mailbox, team, f"[Help Desk] {label} #{ticket_id}: {ticket['subject']}", text)
     try:
         gmail_id, _ = client.send(msg.as_bytes())
@@ -594,6 +613,18 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed):
                " VALUES (?, 'notify', ?, ?, ?, ?, ?)",
                (ticket_id, cfg["mail_from_name"], mailbox, f"Emailed the IT team ({', '.join(team)}).",
                 msg["Message-ID"], gmail_id))
+
+
+def team_heads_up(db, ticket_id, what, who=None, who_email=None, body="", client=None, also_skip=()):
+    """Tell the rest of the IT team that someone replied to the requester ("sent") or closed the
+    ticket ("closed"), if that's switched on. `who_email` (when known) and `also_skip` aren't emailed."""
+    cfg = config()
+    if not cfg.get("notify_sent" if what == "sent" else "notify_closed"):
+        return
+    if not team_addresses(cfg) or not cfg["mailbox"] or not connected():
+        return
+    notify_team(client or get_client(), db, ticket_id, what, cfg, cfg["mailbox"],
+                {"from_name": who, "from_email": (who_email or "").lower(), "body": body}, also_skip)
 
 
 def open_tickets_for_digest(db):

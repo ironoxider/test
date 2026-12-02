@@ -165,5 +165,6 @@ def add_html(msg, markup):
     if f"cid:{LOGO_CID}" in markup:
         data = logo_bytes()
         if data:
+            # "inline", not an attachment: mail apps show it where the signature puts it.
             msg.get_payload()[1].add_related(data, maintype="image", subtype="png", cid=f"<{LOGO_CID}>",
-                                             filename="hudson-logo.png")
+                                             disposition="inline", filename="hudson-logo.png")

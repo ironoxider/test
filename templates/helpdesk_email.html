@@ -107,6 +107,12 @@
       Email the team when a new ticket comes in by email</label>
     <label class="checkbox wide"><input type="checkbox" name="notify_replies" value="1" {% if mail.notify_replies %}checked{% endif %}>
       Email the team when a requester replies on a ticket</label>
+    <label class="checkbox wide"><input type="checkbox" name="notify_sent" value="1" {% if mail.notify_sent %}checked{% endif %}>
+      Email the team a copy when someone in IT replies to a requester (from a ticket or by email)</label>
+    <label class="checkbox wide"><input type="checkbox" name="notify_closed" value="1" {% if mail.notify_closed %}checked{% endif %}>
+      Email the team when a ticket is closed, with what the requester was told</label>
+    <p class="wide muted small-note">Whoever replied or closed it isn't sent their own copy when their address is known
+      (replies by email); from a ticket page only their name is known, so everyone on the list gets it.</p>
     <label class="wide">When someone on the team replies to one of these emails
       <select name="team_reply_mode">
         <option value="requester" {% if mail.team_reply_mode != 'note' %}selected{% endif %}>Send it on to the requester (type #note to keep it internal)</option>
