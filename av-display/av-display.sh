@@ -26,7 +26,7 @@ NETWORK_USER=
 NETWORK_PASSWORD=
 NETWORK_DOMAIN=
 NETWORK_OPTIONS=
-NETWORK_SYNC_MINUTES=15
+NETWORK_SYNC_MINUTES=2
 [ -f "$CONF" ] && . "$CONF"
 
 TTY=${AV_TTY:-/dev/tty1}
@@ -101,6 +101,12 @@ play_video() {
 }
 
 sync_network() {
+    # One copy at a time (the slideshow's own loop and "av-display --sync" could overlap).
+    ( flock -w 900 9 || { log "another copy is still running"; exit 1; }
+      sync_network_now ) 9>/run/av-display-sync.lock
+}
+
+sync_network_now() {
     # Copy the network folder to the SD card. Playing from the local copy keeps videos smooth
     # on a B+ (its network is slow) and keeps the slideshow going when the network is down.
     # Only changed files are copied; files deleted from the share are deleted from the copy.
@@ -127,14 +133,39 @@ sync_network() {
         return 1
     fi
     rm -f "$creds"
+    # Copy only photos and videos: Windows folders also hold system files (Thumbs.db,
+    # desktop.ini) that are often locked, and one unreadable file makes rsync skip ALL
+    # deletions. --ignore-errors makes it delete anyway if something still can't be read.
     # --modify-window: Windows/NAS file times are only accurate to 2 seconds.
     # Hidden files are skipped; rsync's own temporary files are hidden, so a half-copied
-    # video is never shown.
-    if err=$(rsync -rt --delete --modify-window=2 --exclude='.*' --stats \
-             "$NET_MOUNT/" "$NET_COPY/" 2>&1); then
-        log "network folder copied: $(echo "$err" | grep -E 'Number of (regular )?files transferred' | head -1)"
+    # video is never shown. --delete-excluded also clears out anything else that was copied
+    # by an older version of this program.
+    local filters=() ext pat ch c
+    for ext in $IMAGE_EXT $VIDEO_EXT; do   # jpg -> --include=*.[jJ][pP][gG] (any letter case)
+        pat=
+        for (( c=0; c<${#ext}; c++ )); do
+            ch=${ext:c:1}
+            if [[ $ch == [a-z] ]]; then pat+="[$ch${ch^^}]"; else pat+=$ch; fi
+        done
+        filters+=("--include=*.$pat")
+    done
+    local out rc
+    out=$(rsync -rt --delete --delete-excluded --ignore-errors --modify-window=2 \
+          --itemize-changes --prune-empty-dirs \
+          --exclude='.*' "${filters[@]}" --include='*/' --exclude='*' \
+          "$NET_MOUNT/" "$NET_COPY/" 2>&1)
+    rc=$?
+    local copied deleted
+    copied=$(grep -c '^>f' <<<"$out")
+    deleted=$(grep -c '^\*deleting .*[^/]$' <<<"$out")
+    if [ $rc -eq 0 ]; then
+        if [ $(( copied + deleted )) -gt 0 ] || [ -n "$SYNC_VERBOSE" ]; then
+            log "network folder checked: $copied copied, $deleted deleted"
+        fi
     else
-        log "copying the network folder failed (is the SD card full?): $(echo "$err" | tail -3)"
+        # Usually a file still open on another computer, or the SD card is full.
+        log "network folder copied with problems ($copied copied, $deleted deleted):" \
+            "$(grep -v '^[>*.c]' <<<"$out" | tail -3)"
     fi
     umount -l "$NET_MOUNT"
 }
@@ -194,7 +225,7 @@ play_list() {   # plays the list once: each run of photos in one fbi, videos in 
 
 if [ "$1" = --sync ]; then
     [ -n "$NETWORK_SHARE" ] || { echo "NETWORK_SHARE is not set in $CONF"; exit 1; }
-    sync_network && ls -lh "$NET_COPY"
+    SYNC_VERBOSE=1 sync_network; ls -lhR "$NET_COPY"
     exit
 fi
 
@@ -224,7 +255,8 @@ while true; do
     if [ $has_video = no ]; then
         # Photos only: leave one fbi looping through them (no break at all, even with a single
         # photo), and only restart it when the files change.
-        list="${files[*]}"
+        # Names plus size and time, so a photo replaced under the same name is shown too.
+        list=$(stat -c '%n %s %Y' "${files[@]}" 2>/dev/null)
         if [ "$list" != "$LOOP_LIST" ] || ! kill -0 "$FBI_PID" 2>/dev/null; then
             stop_image
             if [ "$SHUFFLE" = yes ]; then start_fbi -u "${files[@]}"; else start_fbi "${files[@]}"; fi

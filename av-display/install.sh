@@ -26,6 +26,10 @@ if [ -f /etc/av-display.conf ]; then
         sed -n '/^# ---- Network folder/,$p' av-display.conf >>/etc/av-display.conf
         echo "Added the network folder settings to /etc/av-display.conf"
     fi
+    if grep -q '^NETWORK_SYNC_MINUTES=15$' /etc/av-display.conf; then
+        sed -i 's/^NETWORK_SYNC_MINUTES=15$/NETWORK_SYNC_MINUTES=2/' /etc/av-display.conf
+        echo "Network folder is now checked every 2 minutes (was the old default of 15)"
+    fi
 else
     sed "s#/home/pi/media#$HOME_DIR/media#" av-display.conf >/etc/av-display.conf
 fi

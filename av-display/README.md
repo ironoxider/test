@@ -52,7 +52,7 @@ To set up more Pis, either repeat this, or set up one and copy its SD card (Win3
   While it's plugged in, the Pi shows the stick instead of `/home/pi/media`. Pull it out to go back.
   New files are picked up at the end of the current pass.
 - **Network folder:** point the Pi at a shared folder on a server (see *Network folder* below). Every
-  15 minutes it copies any changes onto its SD card and shows them. Several Pis can share one folder.
+  2 minutes it copies any changes onto its SD card and shows them. Several Pis can share one folder.
 - **Copy to the Pi directly:** copy files into `/home/pi/media` with WinSCP / Cyberduck / `scp`
   (host `pi@<pi-name>.local`). Changes show on the next pass.
 - **Order:** files play in name order, including sub-folders. Number them: `01-welcome.jpg`,
@@ -63,7 +63,9 @@ To set up more Pis, either repeat this, or set up one and copy its SD card (Win3
 The Pi can show a shared folder from a Windows server or NAS (an SMB share, the kind you open as
 `\\server\share`). It **copies** the folder onto its SD card and plays the copy. That keeps videos smooth
 on a B+, whose network is slow, and the slideshow keeps going if the server or network is down.
-Only changed files are copied, and files deleted from the share are deleted from the Pi too.
+Only photos and videos are copied, only when they change, and files deleted or replaced on the
+share are deleted or replaced on the Pi too. Other files in the folder (Word documents,
+`Thumbs.db`, ...) are ignored.
 
 1. On the server, share the folder. A **read-only account** just for the displays is best
    (or allow guest access).
@@ -96,6 +98,9 @@ If the test fails:
 
 A plugged-in USB stick still takes priority over the network folder.
 
+To see each copy as it happens: `journalctl -u av-display -f` (Ctrl+C to stop watching). A line
+like `network folder checked: 2 copied, 1 deleted` appears whenever something changed.
+
 ## Settings
 
 Edit with `sudo nano /etc/av-display.conf`, then `sudo systemctl restart av-display`:
@@ -112,7 +117,7 @@ Edit with `sudo nano /etc/av-display.conf`, then `sudo systemctl restart av-disp
 | `NETWORK_USER`, `NETWORK_PASSWORD` | *(empty)* | Account for the share; empty user = guest |
 | `NETWORK_DOMAIN` | *(empty)* | Windows domain, if needed |
 | `NETWORK_OPTIONS` | *(empty)* | Extra mount options, e.g. `vers=2.0` for an old NAS |
-| `NETWORK_SYNC_MINUTES` | `15` | How often to check the share for changes |
+| `NETWORK_SYNC_MINUTES` | `2` | How often to check the share for changes |
 
 `/etc/av-display.conf` can only be read by root, since it may hold the share's password.
 
