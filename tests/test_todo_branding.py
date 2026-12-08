@@ -56,7 +56,7 @@ def test_standard_auto_reply_signed_with_school(app, client, gmail):
     gmail.deliver(make_email())
     check(client)
     msg, body = sent_body(gmail.sent[0][0])
-    assert msg["Subject"] == "Re: Projector in W401 won't turn on"
+    assert msg["Subject"] == "Re: [Help Desk] Projector in W401 won't turn on"
     assert body.startswith("Hi Grace,")
     assert "received your request about Projector in W401 won't turn on." in body and "#1" not in body and "**" not in body
     assert body.rstrip().endswith("IT Help Desk\nThe Hudson School\nHoboken, New Jersey")
@@ -111,7 +111,7 @@ def test_email_page_shows_editor_and_preview_data(client):
 def test_branding_on_pages_and_assets(app, client):
     page = text(client.get("/"))
     assert "The Hudson School" in page and "hudson-logo.png" in page and "favicon.png" in page
-    assert "Device Inventory version 2.9.4" in page
+    assert "Device Inventory version 2.9.5" in page
     for name in ("hudson-logo.png", "favicon.png"):
         resp = client.get(f"/static/{name}")
         assert resp.status_code == 200 and resp.data[:8] == b"\x89PNG\r\n\x1a\n"

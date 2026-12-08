@@ -69,7 +69,7 @@ server to set up.
     automatic reply gives the ticket number. **Its wording is yours to edit** (Email setup → Automatic reply),
     with placeholders such as `{first_name}`, `{ticket}`, `{subject}`, `{team}` and `{school}` and a live preview;
     "Use the standard message" puts the original back. Emails to requesters are replies in their own
-    conversation (`Re: their subject`) and don't show the ticket number; their replies are matched by
+    conversation (`Re: [Help Desk] their subject`) and don't show the ticket number; their replies are matched by
     conversation and email headers.
   - Replies by email (same thread, a reply to one of our emails, or "[Ticket #12]" in the subject) are added to
     their ticket and reopen it.

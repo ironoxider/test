@@ -193,7 +193,7 @@ def test_requester_reply_without_a_ticket_number_finds_its_ticket(app, client, g
     gmail.deliver(make_email())
     check(client)
     ack = parse(gmail.sent[0][0])
-    assert "Ticket #" not in str(ack["Subject"])
+    assert str(ack["Subject"]) == "Re: [Help Desk] Projector in W401 won't turn on"
     # Their reply lands in another Gmail conversation, with only the headers to go on.
     gmail.deliver(make_email(subject="Re: Projector in W401 won't turn on", body="Still broken.", msg_id="<r9@x>",
                              in_reply_to=ack["Message-ID"]), thread="t-elsewhere")
@@ -201,3 +201,14 @@ def test_requester_reply_without_a_ticket_number_finds_its_ticket(app, client, g
     db = db_for(app)
     assert db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
     assert db.execute("SELECT COUNT(*) FROM ticket_messages WHERE kind = 'incoming'").fetchone()[0] == 1
+
+
+def test_requester_subjects_say_help_desk_without_a_number():
+    import mailsync
+    assert mailsync.requester_subject("Projector") == "Re: [Help Desk] Projector"
+    assert mailsync.requester_subject("RE: Fwd: [Help Desk] Projector") == "Re: [Help Desk] Projector"
+    assert mailsync.requester_subject("") == "Re: [Help Desk] Your request"
+    # A requester's own "#3" isn't taken for a ticket number; the team emails' wording is.
+    assert not mailsync.TEAM_TAG_RE.search("Re: [Help Desk] Printer #3 jammed")
+    assert mailsync.TEAM_TAG_RE.search("Re: [Help Desk] New ticket #12: Printer").group(1) == "12"
+    assert mailsync.TEAM_TAG_RE.search("RE: [Help Desk] Closed ticket #7: x").group(1) == "7"

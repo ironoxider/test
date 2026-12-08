@@ -111,7 +111,7 @@ def test_reply_is_formatted_with_signature_and_logo(app, client, gmail):
     new_ticket(client, gmail)
     client.post("/helpdesk/1/reply", data={"body": "Try **restarting** it.\n- Hold power\n- Wait", "author": "Rafael Ortiz"})
     msg = to_requester(gmail)[-1]
-    assert msg["Subject"] == "Re: Projector in W401 won't turn on"
+    assert msg["Subject"] == "Re: [Help Desk] Projector in W401 won't turn on"
     html = html_part(msg)
     assert "<strong>restarting</strong>" in html and "<li>Hold power</li>" in html
     assert "Rafael Ortiz" in html and "The Hudson School" in html and 'src="cid:hudson-logo"' in html
@@ -215,7 +215,7 @@ def test_team_reply_goes_to_the_requester(app, client, gmail):
     check(client)
     msg = to_requester(gmail)[-1]
     assert len(to_requester(gmail)) == sent + 1
-    assert msg["Subject"] == "Re: Projector in W401 won't turn on"
+    assert msg["Subject"] == "Re: [Help Desk] Projector in W401 won't turn on"
     assert plain(msg).startswith("Hi Grace, I'll be there at 10.") and "Rafael Ortiz\nIT Help Desk" in plain(msg)
     assert msg["From"] == f"IT Help Desk <{MAILBOX}>"
     db = db_for(app)

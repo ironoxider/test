@@ -33,7 +33,9 @@ IMPORTED_LABEL = "Help Desk/Imported"
 SKIPPED_LABEL = "Help Desk/Skipped"
 TICKET_TAG_RE = re.compile(r"\[Ticket #(\d+)\]", re.I)
 # The IT team's emails: "[Help Desk] New ticket #12: …", "… Reply sent on ticket #12: …", "… Closed ticket #12: …"
-TEAM_TAG_RE = re.compile(r"\[Help Desk\][^#\[\]]*?#(\d+)\b", re.I)
+# Only the team emails' own wording, since requesters see "[Help Desk]" too ("Printer #3 jammed").
+TEAM_TAG_RE = re.compile(r"\[Help Desk\] (?:New ticket|Reply on ticket|Reply sent on ticket|Closed ticket) #(\d+)\b",
+                         re.I)
 MAX_BODY = 20000
 DEFAULTS = {"mail_enabled": False, "mail_interval": 2, "mail_auto_reply": True,
             "mail_allowed_domain": "thehudsonschool.org", "mail_from_name": "IT Help Desk",
@@ -487,7 +489,7 @@ def pickup_delay(sent_at):
 
 def create_from_email(db, parsed, gmail_id, thread_id):
     hd = _hd()
-    subject = TICKET_TAG_RE.sub("", parsed["subject"]).strip() or "(no subject)"
+    subject = re.sub(r"\[Help Desk\]\s*", "", TICKET_TAG_RE.sub("", parsed["subject"]), flags=re.I).strip() or "(no subject)"
     cur = db.execute(
         "INSERT INTO tickets (subject, requester_name, requester_email, status, priority, source, gmail_thread_id,"
         " unread, created_at) VALUES (?, ?, ?, 'New', ?, 'email', ?, 1, COALESCE(?, datetime('now')))",
@@ -517,8 +519,7 @@ def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=(),
     msg["To"] = to
     # A reply in the requester's own conversation; replies are matched by conversation and headers,
     # so the requester doesn't need (or see) the ticket number.
-    subject = ticket["subject"] or "Your request"
-    msg["Subject"] = subject if re.match(r"(re|aw|sv)\s*:", subject, re.I) else f"Re: {subject}"
+    msg["Subject"] = requester_subject(ticket["subject"])
     msg["Message-ID"] = make_msgid(domain=mailbox.split("@")[-1])
     msg["X-Device-Inventory"] = sender_tag()
     if in_reply_to:
@@ -543,6 +544,12 @@ def sender_tag():
     """Which copy sent an email (Gmail: ⋮ → Show original), e.g. "2.9.2 on IT-VM"."""
     import socket
     return f"{app_settings.APP_VERSION} on {socket.gethostname() or 'this computer'}"
+
+
+def requester_subject(subject):
+    """ "Re: [Help Desk] Projector in W401 won't turn on": marked as the help desk, no ticket number."""
+    base = re.sub(r"^\s*(?:(?:re|aw|sv|fwd?)\s*:\s*|\[help desk\]\s*)+", "", subject or "", flags=re.I).strip()
+    return f"Re: [Help Desk] {base or 'Your request'}"
 
 
 def thread_headers(db, ticket_id):

@@ -168,7 +168,7 @@ def test_new_email_becomes_ticket_with_device_location_and_acknowledgement(app, 
     assert gmail.labels("g1") == {mailsync.IMPORTED_LABEL}
     raw, thread = gmail.sent[0]
     ack = mailsync.parse_message(raw)
-    assert thread == "t1" and ack["subject"] == "Re: Projector in W401 won't turn on"
+    assert thread == "t1" and ack["subject"] == "Re: [Help Desk] Projector in W401 won't turn on"
     assert "<a1@mail.gmail.com>" in ack["references"] and "received your request about Projector in W401" in ack["body"] and "#1" not in ack["body"]
     assert "Hi Grace," in ack["body"]
 
@@ -268,7 +268,7 @@ def test_reply_by_email_and_set_waiting(app, client, gmail):
     assert "Status: New → Waiting" in page
     raw, thread = gmail.sent[-1]
     sent = mailsync.parse_message(raw)
-    assert thread == "t1" and sent["subject"] == "Re: Projector in W401 won't turn on"
+    assert thread == "t1" and sent["subject"] == "Re: [Help Desk] Projector in W401 won't turn on"
     assert sent["body"].startswith("Swapping the lamp today.") and "Rafael" in sent["body"]
     assert "Rafael" in [r[0] for r in db_for(app).execute("SELECT name FROM options WHERE kind = 'technician'")]
 
