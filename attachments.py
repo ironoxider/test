@@ -13,7 +13,9 @@ import shutil
 from flask import current_app
 
 MAX_FILE = 25 * 1024 * 1024        # Gmail's own limit for one email
-FORWARD_LIMIT = 4 * 1024 * 1024    # attach to the emails we send only up to this much in total
+# Attach to the emails we send only up to this much in total: Gmail allows 25 MB per email, and files
+# grow by a third when they're put in an email.
+FORWARD_LIMIT = 17 * 1024 * 1024
 SMALL_INLINE_IMAGE = 8 * 1024      # smaller pasted pictures are usually logos in email signatures
 # Shown in the browser; anything else (HTML, SVG, documents...) is downloaded, never opened as a page here.
 VIEW_IN_BROWSER = {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}

@@ -18,6 +18,10 @@ import urllib.request
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
+# Emails bigger than this go through Gmail's upload address (up to 35 MB); the plain address takes
+# the email inside a JSON request, which only suits small ones.
+UPLOAD_SEND = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart"
+SMALL_EMAIL = 2 * 1024 * 1024
 # Read, label and send mail in this one mailbox (no deleting).
 SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 
@@ -69,17 +73,19 @@ def read_client_file(text):
 # ---------------------------------------------------------------- HTTP
 
 
-def _request(url, data=None, headers=None, method=None):
+def _request(url, data=None, headers=None, method=None, timeout=30):
     body = None
     headers = dict(headers or {})
-    if isinstance(data, dict) and headers.get("Content-Type") == "application/json":
+    if isinstance(data, (bytes, bytearray)):
+        body = bytes(data)  # an upload, sent as is
+    elif isinstance(data, dict) and headers.get("Content-Type") == "application/json":
         body = json.dumps(data).encode()
     elif isinstance(data, dict):
         body = urllib.parse.urlencode(data).encode()
         headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
@@ -200,8 +206,22 @@ class GmailClient:
                 return h.get("value")
         return None
 
+    def _send_upload(self, raw_bytes, thread_id=None):
+        """Send a big email (attachments) as a multipart upload: the thread, then the email itself."""
+        boundary = "di-" + secrets.token_hex(12)
+        meta = json.dumps({"threadId": thread_id} if thread_id else {}).encode()
+        body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode() + meta
+                + f"\r\n--{boundary}\r\nContent-Type: message/rfc822\r\n\r\n".encode() + raw_bytes
+                + f"\r\n--{boundary}--\r\n".encode())
+        headers = {"Authorization": f"Bearer {self._access_token()}",
+                   "Content-Type": f"multipart/related; boundary={boundary}"}
+        sent = _request(UPLOAD_SEND, body, headers, "POST", timeout=180)
+        return sent.get("id"), sent.get("threadId")
+
     def send(self, raw_bytes, thread_id=None):
         """Send a message; returns (Gmail message id, thread id)."""
+        if len(raw_bytes) > SMALL_EMAIL:
+            return self._send_upload(raw_bytes, thread_id)
         body = {"raw": base64.urlsafe_b64encode(raw_bytes).decode()}
         if thread_id:
             body["threadId"] = thread_id

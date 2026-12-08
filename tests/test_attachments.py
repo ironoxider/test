@@ -146,3 +146,58 @@ def test_files_of_older_emails_can_be_fetched_from_gmail(app, client, gmail):
     assert "Got 2 files from Gmail." in resp and "Get the files from Gmail" not in resp
     assert "Open it in Gmail" not in resp and "quote.pdf" in resp
     assert db_for(app).execute("SELECT body FROM ticket_messages WHERE kind = 'description'").fetchone()[0] == "See the photo."
+
+
+# ------------------------------------------------------------------ 2.9.4
+
+
+def test_team_reply_with_only_a_photo_goes_to_the_requester(app, client, gmail):
+    from test_email import make_email
+    gmail.deliver(make_email())
+    check(client)
+    big_photo = b"\xff\xd8\xff\xe0" + b"j" * (5 * 1024 * 1024)  # a 5 MB phone photo
+    gmail.deliver(email_with_files(subject="Re: [Help Desk] New ticket #1: Projector", body="", sender=RAFAEL,
+                                   msg_id="<f5@x>", in_reply_to=notice_id(gmail), photo=False, logo=False,
+                                   files=(("IMG_0412.jpg", "image", "jpeg", big_photo),)), thread="t-notice")
+    check(client)
+    msg = to_requester(gmail)[-1]
+    assert plain(msg).startswith("See the attached file.")
+    sent = [p for p in msg.iter_attachments() if p.get_filename()]
+    assert [p.get_filename() for p in sent] == ["IMG_0412.jpg"] and sent[0].get_content() == big_photo
+
+
+def test_big_emails_use_gmails_upload_address(monkeypatch):
+    import gmail_api
+    calls = []
+
+    def fake_request(url, data=None, headers=None, method=None, timeout=30):
+        calls.append((url, data, headers or {}))
+        return {"id": "m1", "threadId": "t7"}
+    monkeypatch.setattr(gmail_api, "_request", fake_request)
+    client = gmail_api.GmailClient.__new__(gmail_api.GmailClient)
+    monkeypatch.setattr(client, "_access_token", lambda: "tok", raising=False)
+    monkeypatch.setattr(client, "_call", lambda path, data=None, method=None, params=None:
+                        fake_request(gmail_api.API + path, data, {"Content-Type": "application/json"}), raising=False)
+    small = b"Subject: hi\r\n\r\nhello"
+    assert client.send(small, "t7") == ("m1", "t7")
+    assert calls[-1][0].endswith("/messages/send") and calls[-1][1]["threadId"] == "t7"
+    big = b"Subject: photo\r\n\r\n" + b"x" * (gmail_api.SMALL_EMAIL + 10)
+    assert client.send(big, "t7") == ("m1", "t7")
+    url, body, headers = calls[-1]
+    assert url == gmail_api.UPLOAD_SEND and headers["Content-Type"].startswith("multipart/related; boundary=")
+    assert b'{"threadId": "t7"}' in body and big in body and body.count(b"Content-Type: message/rfc822") == 1
+
+
+def test_requester_reply_without_a_ticket_number_finds_its_ticket(app, client, gmail):
+    from test_email import make_email
+    gmail.deliver(make_email())
+    check(client)
+    ack = parse(gmail.sent[0][0])
+    assert "Ticket #" not in str(ack["Subject"])
+    # Their reply lands in another Gmail conversation, with only the headers to go on.
+    gmail.deliver(make_email(subject="Re: Projector in W401 won't turn on", body="Still broken.", msg_id="<r9@x>",
+                             in_reply_to=ack["Message-ID"]), thread="t-elsewhere")
+    check(client)
+    db = db_for(app)
+    assert db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
+    assert db.execute("SELECT COUNT(*) FROM ticket_messages WHERE kind = 'incoming'").fetchone()[0] == 1

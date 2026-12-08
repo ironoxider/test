@@ -2,7 +2,7 @@
 
 Every few minutes (and on "Check now") new messages in the mailbox's inbox are read:
 - a reply to a ticket's email (same Gmail thread, a reply to one of our messages, or
-  "[Ticket #12]" in the subject) is added to that ticket, reopening it if needed;
+  "[Ticket #12]" in the subject of older emails) is added to that ticket, reopening it if needed;
 - anything else from an allowed address becomes a new ticket, with asset tags and a room
   mentioned in it linked automatically, and an automatic "we got it" reply if that's on.
 Processed messages get the Gmail label "Help Desk/Imported" (or "Help Desk/Skipped" for
@@ -389,6 +389,9 @@ def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
     """
     hd = _hd()
     text, commands = email_commands(parsed["body"])
+    files = parsed.get("files") or []
+    if not text and files:  # only a file (a photo, a form): that's the reply
+        text = "See the attached file." if len(files) == 1 else "See the attached files."
     who = parsed["from_name"] or parsed["from_email"]
     internal = "note" in commands or (cfg.get("team_reply_mode") == "note" and "reply" not in commands)
     outcome, replied = "status", False
@@ -512,7 +515,10 @@ def build_email(cfg, mailbox, ticket, to, body, in_reply_to=None, references=(),
     msg = EmailMessage()
     msg["From"] = f'{cfg["mail_from_name"]} <{mailbox}>' if cfg["mail_from_name"] else mailbox
     msg["To"] = to
-    msg["Subject"] = f"Re: [Ticket #{ticket['id']}] {ticket['subject']}"
+    # A reply in the requester's own conversation; replies are matched by conversation and headers,
+    # so the requester doesn't need (or see) the ticket number.
+    subject = ticket["subject"] or "Your request"
+    msg["Subject"] = subject if re.match(r"(re|aw|sv)\s*:", subject, re.I) else f"Re: {subject}"
     msg["Message-ID"] = make_msgid(domain=mailbox.split("@")[-1])
     msg["X-Device-Inventory"] = sender_tag()
     if in_reply_to:
@@ -579,16 +585,17 @@ def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None,
 
 # The automatic reply to a new ticket; editable on Help Desk → Email setup (blank there = this).
 DEFAULT_ACK = ("Hi {first_name},\n\n"
-               "Thanks, we've received your request and opened ticket **#{ticket}: {subject}**\n\n"
+               "Thanks, we've received your request about **{subject}**.\n\n"
                "To add details or photos, reply to this email.")
 # The email sent when a ticket is closed; editable there too.
 DEFAULT_CLOSE = ("Hi {first_name},\n\n"
-                 "We've closed ticket **#{ticket}: {subject}**.\n\n"
+                 "We've marked your request about **{subject}** as done.\n\n"
                  "If it isn't fixed, or something else comes up, just reply to this email and the ticket "
                  "will reopen.")
 ACK_PLACEHOLDERS = {
     "first_name": "the requester's first name (or \"there\")", "name": "their full name",
-    "email": "their email address", "ticket": "the ticket number", "subject": "the email's subject",
+    "email": "their email address", "subject": "the email's subject",
+    "ticket": "the ticket number (only IT uses it; the standard emails leave it out)",
     "team": "the name on emails sent", "school": "The Hudson School",
     "date": "today's date", "weekday": "today's day, e.g. Friday",
 }

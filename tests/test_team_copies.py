@@ -65,7 +65,7 @@ def test_closing_tells_the_team_what_the_requester_was_told(app, client, gmail):
     assert len(closed) == 1
     body = plain(closed[0])
     assert "Ticket closed" not in body and "Someone in IT closed the ticket: #1" in body
-    assert "The requester was emailed:" in body and "We've closed ticket #1" in body
+    assert "The requester was emailed:" in body and "We've marked your request about Projector" in body
 
 
 def test_close_with_a_note_or_without_email(app, client, gmail):

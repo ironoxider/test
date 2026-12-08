@@ -111,7 +111,7 @@ def test_reply_is_formatted_with_signature_and_logo(app, client, gmail):
     new_ticket(client, gmail)
     client.post("/helpdesk/1/reply", data={"body": "Try **restarting** it.\n- Hold power\n- Wait", "author": "Rafael Ortiz"})
     msg = to_requester(gmail)[-1]
-    assert msg["Subject"] == "Re: [Ticket #1] Projector in W401 won't turn on"
+    assert msg["Subject"] == "Re: Projector in W401 won't turn on"
     html = html_part(msg)
     assert "<strong>restarting</strong>" in html and "<li>Hold power</li>" in html
     assert "Rafael Ortiz" in html and "The Hudson School" in html and 'src="cid:hudson-logo"' in html
@@ -146,7 +146,7 @@ def test_preview_endpoint(app, client, gmail):
     data = client.post("/helpdesk/email/preview", data={"kind": "ack", "text": "Hi {first_name}, **#{ticket}**"}).get_json()
     assert data["html_on"] and "Hi Pat, <strong>#123</strong>" in data["html"] and "/static/email-logo.png" in data["html"]
     data = client.post("/helpdesk/email/preview", data={"kind": "close", "text": ""}).get_json()
-    assert "closed ticket" in data["text"] and "Projector in W401" in data["text"]
+    assert "marked your request" in data["text"] and "Projector in W401" in data["text"]
     data = client.post("/helpdesk/email/preview", data={"kind": "reply", "text": "Done", "name": "Rafael Ortiz",
                                                         "signature": "<i>{name}</i>", "signature_on": "1"}).get_json()
     assert data["html_on"] is False and data["text"] == "Done\n\nRafael Ortiz"
@@ -164,8 +164,8 @@ def test_closing_sends_the_closing_email(app, client, gmail):
                        follow_redirects=True)
     assert "and emailed ghopper@thehudsonschool.org" in text(resp)
     msg = to_requester(gmail)[-1]
-    assert "We've closed ticket #1: Projector in W401 won't turn on." in plain(msg)
-    assert "<strong>#1: Projector in W401 won&#x27;t turn on</strong>" in html_part(msg)
+    assert "We've marked your request about Projector in W401 won't turn on as done." in plain(msg) and "#1" not in plain(msg)
+    assert "<strong>Projector in W401 won&#x27;t turn on</strong>" in html_part(msg)
     kinds = [r["kind"] for r in db_for(app).execute("SELECT kind FROM ticket_messages ORDER BY id")]
     assert kinds[-2:] == ["closing", "notify"]  # then the team heard
     assert "closing email sent" in text(client.get("/helpdesk/1"))
@@ -215,7 +215,7 @@ def test_team_reply_goes_to_the_requester(app, client, gmail):
     check(client)
     msg = to_requester(gmail)[-1]
     assert len(to_requester(gmail)) == sent + 1
-    assert msg["Subject"] == "Re: [Ticket #1] Projector in W401 won't turn on"
+    assert msg["Subject"] == "Re: Projector in W401 won't turn on"
     assert plain(msg).startswith("Hi Grace, I'll be there at 10.") and "Rafael Ortiz\nIT Help Desk" in plain(msg)
     assert msg["From"] == f"IT Help Desk <{MAILBOX}>"
     db = db_for(app)
@@ -234,7 +234,7 @@ def test_close_command_alone_sends_the_closing_email(app, client, gmail):
     db = db_for(app)
     assert db.execute("SELECT status FROM tickets").fetchone()[0] == "Closed"
     msg = to_requester(gmail)[-1]
-    assert "We've closed ticket #1" in plain(msg)
+    assert "We've marked your request about Projector" in plain(msg)
     events = [r[0] for r in db.execute("SELECT body FROM ticket_messages WHERE kind = 'event'")]
     assert "Status: New → Closed (by email from Rafael Ortiz)" in events
 

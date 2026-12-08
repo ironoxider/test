@@ -56,8 +56,9 @@
       <textarea name="mail_ack_template" rows="7" spellcheck="true" data-compose="ack" data-preview="live"
         data-preview-url="{{ url_for('helpdesk.email_preview') }}">{{ mail.mail_ack_template or default_ack }}</textarea></label>
     <div class="wide ack-help">
-      <p class="muted small-note">The subject is always <code>Re: [Ticket #123] (their subject)</code>, so replies land on the
-        right ticket, and the signature (below) is added at the end. These words in braces are filled in for each ticket:</p>
+      <p class="muted small-note">Emails to the requester are replies in their own conversation (subject
+        <code>Re: (their subject)</code>), so their answers land on the right ticket without a ticket number; the
+        signature (below) is added at the end. These words in braces are filled in for each ticket:</p>
       <ul class="placeholders">{% for name, what in ack_placeholders.items() %}
         <li><button type="button" class="chip" data-insert="{{ '{' ~ name ~ '}' }}" title="Insert at the cursor"><code>{{ '{' ~ name ~ '}' }}</code></button> {{ what }}</li>{% endfor %}
       </ul>
