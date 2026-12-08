@@ -112,3 +112,16 @@ CREATE TABLE IF NOT EXISTS mail_seen (
     gmail_id TEXT PRIMARY KEY,
     seen_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Files that came with help desk email (attachments and pasted pictures), kept in attachments/<ticket>/.
+CREATE TABLE IF NOT EXISTS ticket_attachments (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id    INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    message_id   INTEGER REFERENCES ticket_messages(id) ON DELETE CASCADE,
+    filename     TEXT NOT NULL,
+    content_type TEXT,
+    size         INTEGER,
+    stored_name  TEXT NOT NULL,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_attachments_ticket ON ticket_attachments(ticket_id);

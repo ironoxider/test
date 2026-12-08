@@ -4,6 +4,7 @@ Tickets are created here (by IT staff, or from a device's page) or from email to
 desk mailbox (see mailsync.py), and answered here by internal notes or email replies.
 """
 
+import os
 import re
 import secrets
 
@@ -13,6 +14,7 @@ import alerts
 import app as core
 import app_settings
 import gmail_api
+import attachments as filestore
 import emailformat
 import mailsync
 import todoist
@@ -395,6 +397,8 @@ def view(ticket_id, reply_draft=None):
     device_hits, location_hits = suggestions(db, ticket, devices)
     return render_template(
         "helpdesk_ticket.html", ticket=ticket, devices=devices, messages=messages,
+        files=filestore.for_ticket(db, ticket_id), size_text=filestore.size_text, image_types=filestore.IMAGE_TYPES,
+        old_files=bool(old_file_messages(db, ticket_id)),
         device_hits=device_hits, location_hits=location_hits,
         spiceworks_link=core.ticket_link(ticket["spiceworks_number"]), reply_draft=reply_draft,
         mail=mail_state(), **form_lists(db))
@@ -522,6 +526,7 @@ def remove_device(ticket_id, device_id):
 def delete(ticket_id):
     db = core.get_db()
     get_ticket(db, ticket_id)
+    filestore.forget_ticket(db, ticket_id)
     db.execute("DELETE FROM tickets WHERE id = ?", (ticket_id,))
     db.commit()
     flash(f"Deleted ticket #{ticket_id}.", "success")
@@ -570,6 +575,59 @@ def reply(ticket_id):
     db.commit()
     flash(f"Reply sent to {ticket['requester_email']}.", "success")
     return redirect(url_for("helpdesk.view", ticket_id=ticket_id) + "#reply")
+
+
+OLD_FILES_NOTE = re.compile(r"\n*\[Attached to the email: .*? Open it in Gmail to see them\.\]", re.S)
+
+
+def old_file_messages(db, ticket_id):
+    """Messages imported before 2.9.3 that only name their files: the files are still in Gmail."""
+    return [m for m in db.execute("SELECT * FROM ticket_messages WHERE ticket_id = ? AND gmail_id IS NOT NULL"
+                                  " AND body LIKE '%[Attached to the email: %'", (ticket_id,))
+            if OLD_FILES_NOTE.search(m["body"])]
+
+
+@bp.route("/<int:ticket_id>/files/fetch", methods=["POST"])
+def fetch_files(ticket_id):
+    """Get the files of older emails on this ticket from Gmail and keep them here."""
+    db = core.get_db()
+    get_ticket(db, ticket_id)
+    if not mail_state()["connected"]:
+        flash("Connect the help desk mailbox first (Email setup).", "error")
+        return redirect(url_for("helpdesk.view", ticket_id=ticket_id))
+    client, got = mailsync.get_client(), 0
+    try:
+        for m in old_file_messages(db, ticket_id):
+            raw, _ = client.get_raw(m["gmail_id"])
+            parsed = mailsync.parse_message(raw)
+            mailsync.keep_files(db, ticket_id, m["id"], parsed)
+            got += len(parsed["files"])
+            db.execute("UPDATE ticket_messages SET body = ? WHERE id = ?",
+                       (OLD_FILES_NOTE.sub("", m["body"]).strip() or "(no text; see the attached files)", m["id"]))
+    except gmail_api.GmailError as e:
+        db.commit()
+        flash(f"Couldn't get every file from Gmail: {e}", "error")
+        return redirect(url_for("helpdesk.view", ticket_id=ticket_id))
+    db.commit()
+    flash(f"Got {got} file{'s' if got != 1 else ''} from Gmail.", "success")
+    return redirect(url_for("helpdesk.view", ticket_id=ticket_id))
+
+
+@bp.route("/<int:ticket_id>/files/<int:file_id>")
+def attachment(ticket_id, file_id):
+    """A file that came with an email. Pictures and PDFs open in the browser; anything else downloads."""
+    from flask import send_file
+    row = core.get_db().execute("SELECT * FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
+                                (file_id, ticket_id)).fetchone()
+    if row is None or not os.path.isfile(filestore.path_of(row)):
+        abort(404)
+    view_here = row["content_type"] in filestore.VIEW_IN_BROWSER and not request.args.get("download")
+    resp = send_file(filestore.path_of(row), mimetype=row["content_type"] if view_here else "application/octet-stream",
+                     as_attachment=not view_here, download_name=row["filename"], max_age=0)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    if row["content_type"] != "application/pdf":  # the browser's PDF viewer doesn't run in a sandbox
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+    return resp
 
 
 @bp.route("/email/check", methods=["POST"])

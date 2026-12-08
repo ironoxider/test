@@ -24,6 +24,7 @@ from flask import current_app
 
 import alerts
 import app as core
+import attachments as filestore
 import emailformat
 import app_settings
 import gmail_api
@@ -188,15 +189,17 @@ def parse_message(raw):
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     name, address = parseaddr(str(msg.get("From", "")))
     plain = html_body = None
-    attachments = []
+    attachments, files = [], []
     for part in msg.walk():
         if part.is_multipart():
             continue
-        disposition = part.get_content_disposition()
-        filename = part.get_filename()
-        if disposition == "attachment" or (filename and disposition != "inline"):
-            attachments.append(filename or "attachment")
+        found = filestore.from_part(part, len(files) + 1)
+        if found:
+            files.append(found)
+            attachments.append(found["name"])
             continue
+        if part.get_content_maintype() == "image":
+            continue  # a tiny picture, e.g. a logo in someone's signature
         ctype = part.get_content_type()
         try:
             content = part.get_content()
@@ -227,7 +230,8 @@ def parse_message(raw):
         "message_id": str(msg.get("Message-ID", "")).strip() or None,
         "references": re.findall(r"<[^<>\s]+>", refs),
         "body": clean_body(strip_quoted(clean_body(body))),
-        "attachments": attachments,
+        "attachments": attachments,  # names
+        "files": files,              # {"name", "type", "data"} to keep on the ticket
         "automatic": auto,
         "sent_at": sent_time(msg),
     }
@@ -262,11 +266,15 @@ def find_ticket(db, parsed, thread_id):
 
 
 def body_with_attachments(parsed):
-    body = parsed["body"] or "(no text)"
-    if parsed["attachments"]:
-        body += ("\n\n[Attached to the email: " + ", ".join(parsed["attachments"])
-                 + ". Open it in Gmail to see them.]")
-    return body
+    """The message text (the files are kept with it and shown on the ticket)."""
+    return parsed["body"] or ("(no text; see the attached files)" if parsed.get("files") else "(no text)")
+
+
+def keep_files(db, ticket_id, message_row_id, parsed):
+    """Save an email's files with the ticket message; note any too big to keep."""
+    too_big = filestore.save(db, ticket_id, message_row_id, parsed.get("files"))
+    if too_big:
+        _hd().add_message(db, ticket_id, "event", "Too big to keep here (still in Gmail): " + ", ".join(too_big) + ".")
 
 
 def skip_reason(parsed, cfg, mailbox):
@@ -396,17 +404,20 @@ def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
         outcome = "note"
     elif text and (ticket["requester_email"] or "").lower() in parsed["to"]:
         # They wrote to the requester directly (reply all): just keep a copy.
-        db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
-                   " created_at) VALUES (?, 'reply', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
-                   (ticket["id"], who, parsed["from_email"], text, parsed["message_id"], gmail_id, parsed["sent_at"]))
+        cur = db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id,"
+                         " gmail_id, created_at) VALUES (?, 'reply', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
+                         (ticket["id"], who, parsed["from_email"], text, parsed["message_id"], gmail_id,
+                          parsed["sent_at"]))
+        keep_files(db, ticket["id"], cur.lastrowid, parsed)
         record.clear()
         outcome, replied = "reply", True
     elif text:
         try:
-            send_on_ticket(client, db, ticket["id"], text, cfg, mailbox, "reply", who, signer=who)
+            left_off = send_on_ticket(client, db, ticket["id"], text, cfg, mailbox, "reply", who, signer=who,
+                                      files=parsed.get("files"))
             event(f"{who} replied by email; sent on to {ticket['requester_email']}.")
-            if parsed["attachments"]:
-                event("Attachments in that email weren't passed on: " + ", ".join(parsed["attachments"]) + ".")
+            if left_off:
+                event("Too big to send on by email (they're on the ticket): " + ", ".join(left_off) + ".")
             outcome, replied = "reply", True
         except gmail_api.GmailError as e:
             add_team_note(db, ticket, dict(parsed, body=text), gmail_id)
@@ -439,19 +450,21 @@ def team_email(client, db, ticket, parsed, gmail_id, cfg, mailbox):
 
 
 def add_team_note(db, ticket, parsed, gmail_id):
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+    cur = db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
                " created_at) VALUES (?, 'note', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
                (ticket["id"], parsed["from_name"] or parsed["from_email"], parsed["from_email"],
                 body_with_attachments(parsed), parsed["message_id"], gmail_id, parsed["sent_at"]))
+    keep_files(db, ticket["id"], cur.lastrowid, parsed)
     db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket["id"],))
 
 
 def add_incoming(db, ticket, parsed, gmail_id):
     hd = _hd()
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+    cur = db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
                " created_at) VALUES (?, 'incoming', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
                (ticket["id"], parsed["from_name"] or parsed["from_email"], parsed["from_email"],
                 body_with_attachments(parsed), parsed["message_id"], gmail_id, parsed["sent_at"]))
+    keep_files(db, ticket["id"], cur.lastrowid, parsed)
     db.execute("UPDATE tickets SET updated_at = datetime('now'), unread = 1 WHERE id = ?", (ticket["id"],))
     if ticket["status"] in ("Closed", "Waiting"):
         db.execute("UPDATE tickets SET status = 'Open', closed_at = NULL WHERE id = ?", (ticket["id"],))
@@ -478,10 +491,11 @@ def create_from_email(db, parsed, gmail_id, thread_id):
         (subject, parsed["from_name"], parsed["from_email"], "High" if parsed.get("important") else "Normal",
          thread_id, parsed["sent_at"]))
     ticket_id = cur.lastrowid
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+    cur = db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
                " created_at) VALUES (?, 'description', ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
                (ticket_id, parsed["from_name"] or parsed["from_email"], parsed["from_email"],
                 body_with_attachments(parsed), parsed["message_id"], gmail_id, parsed["sent_at"]))
+    keep_files(db, ticket_id, cur.lastrowid, parsed)
     hd.add_message(db, ticket_id, "event", "Ticket created from an email." + pickup_delay(parsed["sent_at"]))
     # Link the devices (asset tags or serial numbers) and room the email mentions.
     hd.auto_link(db, ticket_id, f"{subject}\n{parsed['body']}", "the email")
@@ -534,7 +548,7 @@ def thread_headers(db, ticket_id):
     return (ids[-1] if ids else None), ids[:-1][-10:]
 
 
-def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None, signer=None):
+def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None, signer=None, files=None):
     """Email `body` (with simple formatting) and the signature to the ticket's requester; record it.
 
     `signer` is the name in the signature (whoever is replying); automatic emails have none.
@@ -546,17 +560,21 @@ def send_on_ticket(client, db, ticket_id, body, cfg, mailbox, kind, author=None,
     text, markup = emailformat.compose(body, cfg, signer)
     in_reply_to, references = thread_headers(db, ticket_id)
     msg = build_email(cfg, mailbox, ticket, ticket["requester_email"], text, in_reply_to, references, markup)
+    left_off = filestore.add_to_email(msg, files) if files else []
     gmail_id, thread_id = client.send(msg.as_bytes(), ticket["gmail_thread_id"])
     message_id = sent_message_id(client, gmail_id, msg["Message-ID"])
     # Kept as typed (formatting marks and all) plus the signature's text, as the ticket shows it.
     signature = text[len(emailformat.to_text(body)):].strip()
     stored = body.strip() + (f"\n\n{signature}" if signature else "")
-    db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
-               " gmail_thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-               (ticket_id, kind, author, mailbox, stored, message_id, gmail_id, thread_id))
+    cur = db.execute("INSERT INTO ticket_messages (ticket_id, kind, author, author_email, body, message_id, gmail_id,"
+                     " gmail_thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (ticket_id, kind, author, mailbox, stored, message_id, gmail_id, thread_id))
+    if files:
+        filestore.save(db, ticket_id, cur.lastrowid, files)
     if thread_id and not ticket["gmail_thread_id"]:
         db.execute("UPDATE tickets SET gmail_thread_id = ? WHERE id = ?", (thread_id, ticket_id))
     db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket_id,))
+    return left_off  # files too big to attach (they're kept on the ticket)
 
 
 # The automatic reply to a new ticket; editable on Help Desk → Email setup (blank there = this).
@@ -651,7 +669,10 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed, also_skip=())
     details = [("Requester", f"{ticket['requester_name'] or ''} <{ticket['requester_email'] or ''}>".strip()),
                ("Location", ticket["location"]), ("Devices", devices), ("Priority", ticket["priority"]),
                ("Assigned to", ticket["assigned_to"] or "nobody yet")]
-    text = (f"{heading}: #{ticket_id} {ticket['subject']}\n\n{parsed.get('body') or ''}\n\n"
+    fit, left_off = filestore.split(parsed.get("files"))
+    files_note = (("\n\nAttached: " + ", ".join(f["name"] for f in fit) if fit else "")
+                  + ("\nOn the ticket only (too big to attach): " + ", ".join(left_off) if left_off else ""))
+    text = (f"{heading}: #{ticket_id} {ticket['subject']}\n\n{parsed.get('body') or ''}{files_note}\n\n"
             + "\n".join(f"{k}: {v}" for k, v in details if v) +
             f"\n\nOpen the ticket: {ticket_url(ticket_id, cfg)}\n\n" + (
                 "Reply to this email to add an internal note (add #reply to send it to the requester)."
@@ -659,6 +680,7 @@ def notify_team(client, db, ticket_id, what, cfg, mailbox, parsed, also_skip=())
                 "Reply to this email to answer the requester from the help desk (add #note to keep it internal).")
             + " #close closes the ticket; #waiting and #open set the status.")
     msg = build_team_email(cfg, mailbox, team, f"[Help Desk] {label} #{ticket_id}: {ticket['subject']}", text)
+    filestore.add_to_email(msg, fit)
     try:
         gmail_id, thread_id = client.send(msg.as_bytes())
     except gmail_api.GmailError as e:

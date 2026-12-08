@@ -161,7 +161,7 @@ def test_new_email_becomes_ticket_with_device_location_and_acknowledgement(app, 
     page = text(client.get("/helpdesk/1"))
     for expected in ("Projector in W401 won&#39;t turn on", "CB-494 also won&#39;t charge.", "Grace Hopper",
                      "Linked CB-494 (mentioned in the email).", "Room W401", "Ticket created from an email.", "photo.jpg",
-                     "automatic reply sent", "View in Gmail"):
+                     "automatic reply sent", "Original in Gmail"):
         assert expected in page, expected
     row = db_for(app).execute("SELECT status, source, requester_email, gmail_thread_id FROM tickets").fetchone()
     assert row == ("New", "email", "ghopper@thehudsonschool.org", "t1")

@@ -42,6 +42,11 @@
       {% if ticket.spiceworks_number %}Spiceworks ticket
         {% if spiceworks_link %}<a href="{{ spiceworks_link }}" target="_blank" rel="noopener">{{ ticket.spiceworks_number }}</a>{% else %}{{ ticket.spiceworks_number }}{% endif %}.{% endif %}
     </p>
+    {% if old_files and mail.connected %}
+    <form method="post" action="{{ url_for('helpdesk.fetch_files', ticket_id=ticket.id) }}" class="flash warn old-files">
+      Files on this ticket came in before Device Inventory kept them.
+      <button type="submit" class="secondary small">Get the files from Gmail</button></form>
+    {% endif %}
     {% for m in messages %}
       {% if m.kind in ('event', 'notify') %}
       <div class="event"><span>{{ m.body }}</span> <span class="muted">· {{ m.created_at|localtime }}</span></div>
@@ -53,10 +58,25 @@
             'incoming': 'replied by email', 'auto': 'automatic reply sent', 'closing': 'closing email sent'}.get(m.kind, m.kind) }}
             {%- if m.kind == 'description' and ticket.source == 'email' %} by email{% endif %}
             · {{ m.created_at|localtime }}</span>
-          {% if m.gmail_id and mail.mailbox %}<a class="small-note gmail-link" href="https://mail.google.com/mail/u/{{ mail.mailbox }}/#all/{{ m.gmail_id }}" target="_blank" rel="noopener">View in Gmail</a>{% endif %}
+          {% if m.gmail_id and mail.mailbox %}<a class="small-note gmail-link" href="https://mail.google.com/mail/u/{{ mail.mailbox }}/#all/{{ m.gmail_id }}" target="_blank" rel="noopener"
+            title="Opens the original email in the help desk mailbox. This works only in a browser that's signed in to {{ mail.mailbox }}.">Original in Gmail</a>{% endif %}
         </header>
         {% if m.kind in ('reply', 'auto', 'closing') %}<div class="message-body formatted">{{ m.body|email_format }}</div>
         {% else %}<div class="message-body">{{ m.body }}</div>{% endif %}
+        {% if files.get(m.id) %}
+        <div class="msg-files">
+          {% for f in files[m.id] %}
+          {% set link = url_for('helpdesk.attachment', ticket_id=ticket.id, file_id=f.id) %}
+          {% if f.content_type in image_types %}
+          <a class="msg-thumb" href="{{ link }}" target="_blank" rel="noopener" title="{{ f.filename }} ({{ size_text(f.size) }})">
+            <img src="{{ link }}" alt="{{ f.filename }}" loading="lazy"><span>{{ f.filename }}</span></a>
+          {% else %}
+          <a class="msg-file" href="{{ link }}"{% if f.content_type == 'application/pdf' %} target="_blank" rel="noopener"{% endif %}>
+            <span aria-hidden="true">📎</span> {{ f.filename }} <span class="muted">{{ size_text(f.size) }}</span></a>
+          {% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
       </article>
       {% endif %}
     {% endfor %}

@@ -352,3 +352,12 @@ textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 .todo-quick { display: flex; gap: 6px; margin: 0 0 8px; }
 .todo-quick input[name=content] { flex: 1; min-width: 0; }
 .todo-quick select { width: auto; }
+/* Files that came with an email */
+.msg-files { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; align-items: flex-start; }
+.msg-thumb { display: flex; flex-direction: column; gap: 4px; width: 160px; color: var(--muted); text-decoration: none; font-size: 0.85em; }
+.msg-thumb img { width: 160px; height: 120px; object-fit: cover; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.msg-thumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-thumb:hover img { border-color: var(--accent); }
+.msg-file { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg); color: var(--text); text-decoration: none; font-size: 0.92em; }
+.msg-file:hover { border-color: var(--accent); }

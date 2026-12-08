@@ -70,7 +70,13 @@ server to set up.
     with placeholders such as `{first_name}`, `{ticket}`, `{subject}`, `{team}` and `{school}` and a live preview;
     "Use the standard message" puts the original back. The subject stays `Re: [Ticket #N] …` so replies thread.
   - Replies by email (same thread, a reply to one of our emails, or "[Ticket #12]" in the subject) are added to
-    their ticket and reopen it. Attachments are listed with a link to the email in Gmail.
+    their ticket and reopen it.
+  - **Files** that come with an email (attachments and pictures pasted into the message) are kept with the
+    ticket and shown under the message: pictures as thumbnails, PDFs open in the browser, anything else
+    downloads. They're in the `attachments` folder next to the inventory (not in backups; Gmail keeps the
+    originals). The team's notification emails carry them, and files in a team member's email reply go on to
+    the requester (up to 4 MB per email; bigger ones stay on the ticket). Tickets from before 2.9.3 have a
+    **Get the files from Gmail** button.
   - **Reply by email** on a ticket sends from the mailbox, threaded with the conversation, and can set the ticket
     to Waiting or Closed.
   - **Formatted emails**: replies, the automatic reply and the closing email can use `**bold**`, `*italic*`,
