@@ -822,6 +822,38 @@ def board_live():
     return render_template("helpdesk_board_live.html", **board_data(core.get_db()))
 
 
+REQUESTER_PERIODS = {"week": "This week", "month": "This month", "year": "This school year", "all": "All time"}
+
+
+@bp.route("/requesters")
+def requesters():
+    """Who puts in the most tickets, for a period; ?format=csv downloads it."""
+    db = core.get_db()
+    period = request.args.get("period") or "year"
+    period = period if period in REQUESTER_PERIODS or period == "custom" else "year"
+    start, end = request.args.get("from") or "", request.args.get("to") or ""
+    since, until, label = mailsync.period_range(period, start, end)
+    rows = mailsync.top_requesters(db, since, until)
+    total = sum(r["tickets"] for r in rows)
+    if request.args.get("format") == "csv":
+        import csv
+        import io
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["Rank", "Name", "Email", "Tickets", "Share of all tickets", "Open now", "Last ticket"])
+        for i, r in enumerate(rows, 1):
+            writer.writerow([i, r["name"] or "", r["email"] or "", r["tickets"],
+                             f"{r['tickets'] / total:.0%}" if total else "", r["open_now"] or 0,
+                             core.local_time(r["last_at"]) if r["last_at"] else ""])
+        name = re.sub(r"[^\w]+", "-", label).strip("-").lower()
+        return current_app.response_class(out.getvalue(), mimetype="text/csv",
+                                          headers={"Content-Disposition": f'attachment; filename="tickets-by-requester-{name}.csv"'})
+    extra = {"from": start, "to": end} if period == "custom" else {}
+    return render_template("helpdesk_requesters.html", rows=rows, total=total, label=label, period=period,
+                           periods=REQUESTER_PERIODS, start=start, end=end,
+                           csv_url=url_for("helpdesk.requesters", period=period, format="csv", **extra))
+
+
 @bp.route("/todo/<task_id>/done", methods=["POST"])
 def todo_done(task_id):
     """Tick a Todoist item on the board."""

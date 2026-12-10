@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Who sends tickets · Help Desk{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('helpdesk.queue') }}">← Help Desk</a></p>
+<div class="heading">
+  <h1>Who sends tickets <small>{{ label }}</small></h1>
+  <div class="actions">
+    <a class="button secondary" href="{{ csv_url }}">Download (CSV)</a>
+  </div>
+</div>
+<nav class="tabs">
+  {% for key, name in periods.items() %}
+  <a class="tab{{ ' active' if period == key }}" href="{{ url_for('helpdesk.requesters', period=key) }}">{{ name }}</a>
+  {% endfor %}
+</nav>
+<form method="get" class="inline-form">
+  <input type="hidden" name="period" value="custom">
+  <label>From <input type="date" name="from" value="{{ start }}"></label>
+  <label>To <input type="date" name="to" value="{{ end }}"></label>
+  <button type="submit" class="secondary">Show</button>
+</form>
+{% if rows %}
+<p class="muted">{{ total }} ticket{{ 's' if total != 1 }} from {{ rows|length }} {{ 'people' if rows|length != 1 else 'person' }}, counted by when each ticket was opened.</p>
+<div class="table-wrap">
+<table class="requesters">
+  <thead><tr><th>#</th><th>Requester</th><th class="num">Tickets</th><th>Share</th><th class="num">Open now</th><th>Last ticket</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="muted">{{ loop.index }}</td>
+    <td><a href="{{ url_for('helpdesk.queue', view='all', q=r.email or r.name) }}">{{ r.name or r.email }}</a>
+      {% if r.name and r.email %}<span class="muted small-note">{{ r.email }}</span>{% endif %}</td>
+    <td class="num"><strong>{{ r.tickets }}</strong></td>
+    <td class="share"><span class="share-track"><span class="share-bar" style="width: {{ (100 * r.tickets / rows[0].tickets)|round(1) }}%"></span></span>
+      <span class="muted small-note">{{ (100 * r.tickets / total)|round|int }}%</span></td>
+    <td class="num">{{ r.open_now or 0 }}</td>
+    <td class="muted">{{ r.last_at|ago }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="muted">No tickets {{ label }}.</p>{% endif %}
+{% endblock %}

@@ -770,12 +770,56 @@ def week_summary(db, now=None):
     closed = db.execute(
         "SELECT t.*, (julianday(t.closed_at) - julianday(t.created_at)) * 24 AS hours FROM tickets t"
         " WHERE t.status = 'Closed' AND t.closed_at >= ? ORDER BY t.closed_at DESC", (since,)).fetchall()
-    by_person = {}
-    for t in closed:
-        by_person[t["assigned_to"] or "Unassigned"] = by_person.get(t["assigned_to"] or "Unassigned", 0) + 1
     hours = [t["hours"] for t in closed if t["hours"] is not None]
-    return {"opened": opened, "closed": closed, "by_person": sorted(by_person.items(), key=lambda kv: -kv[1]),
-            "average": (sum(hours) / len(hours)) if hours else None}
+    return {"opened": opened, "closed": closed, "average": (sum(hours) / len(hours)) if hours else None}
+
+
+def to_utc_text(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def period_range(period, start=None, end=None, now=None):
+    """(since, until, label) for "week", "month", "year" (school year, from August 1), "all" or "custom"
+    (`start`/`end` as YYYY-MM-DD, end included). since/until are UTC text, or None for no limit."""
+    now = (now or datetime.now()).astimezone()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "week":
+        return week_start(now), None, "this week (since Monday)"
+    if period == "month":
+        return to_utc_text(midnight.replace(day=1)), None, f"{now:%B %Y}"
+    if period == "year":
+        first = midnight.replace(year=now.year if now.month >= 8 else now.year - 1, month=8, day=1)
+        return to_utc_text(first), None, f"this school year (since August 1, {first.year})"
+    if period == "custom":
+        try:
+            a = datetime.strptime(start, "%Y-%m-%d").astimezone() if start else None
+            b = datetime.strptime(end, "%Y-%m-%d").astimezone() + timedelta(days=1) if end else None
+        except (TypeError, ValueError):
+            a = b = None
+        if a or b:
+            label = f"{a:%b} {a.day}, {a.year}" if a else "the start"
+            label += " to " + (f"{b - timedelta(days=1):%b} {(b - timedelta(days=1)).day}, {(b - timedelta(days=1)).year}" if b else "now")
+            return (to_utc_text(a) if a else None), (to_utc_text(b) if b else None), label
+    return None, None, "all time"
+
+
+def top_requesters(db, since=None, until=None, limit=None):
+    """Who put in the most tickets (created between since and until): name, email, tickets, open now, last."""
+    sql = ("SELECT LOWER(COALESCE(NULLIF(requester_email, ''), requester_name)) AS who, MAX(requester_name) AS name,"
+           " LOWER(MAX(requester_email)) AS email, COUNT(*) AS tickets, SUM(status != 'Closed') AS open_now,"
+           " MAX(created_at) AS last_at FROM tickets"
+           " WHERE COALESCE(NULLIF(requester_email, ''), NULLIF(requester_name, '')) IS NOT NULL")
+    params = []
+    if since:
+        sql += " AND created_at >= ?"
+        params.append(since)
+    if until:
+        sql += " AND created_at < ?"
+        params.append(until)
+    sql += " GROUP BY who ORDER BY tickets DESC, MAX(created_at) DESC"
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    return db.execute(sql, params).fetchall()
 
 
 def digest_todos(cfg):
@@ -828,16 +872,23 @@ def digest_email(db, cfg, mailbox, to, now=None):
         line = (f"{week['opened']} opened and {len(week['closed'])} closed since Monday"
                 + (f"; closed tickets took {duration_text(week['average'])} on average" if week["average"] is not None else "")
                 + ".")
-        people = ", ".join(f"{name} {n}" for name, n in week["by_person"])
-        text.append(line + (f" Closed by: {people}." if people else ""))
+        most = []
+        for period in ("week", "month"):
+            since, until, _ = period_range(period, now=now)
+            top = top_requesters(db, since, until, limit=5)
+            if top:
+                most.append(("Most tickets this week: " if period == "week" else f"Most tickets in {now:%B}: ")
+                            + ", ".join(f"{r['name'] or r['email']} {r['tickets']}" for r in top))
+        text.append(line)
+        text.extend(most)
         html.append(f'<p style="font-family:sans-serif;margin:0 0 8px">{escape(line)}'
-                    + (f"<br>Closed by: {escape(people)}" if people else "") + "</p>")
+                    + "".join(f"<br>{escape(m)}" for m in most) + "</p>")
         for t in week["closed"][:30]:
             text.append(f"  #{t['id']} {t['subject']} - {t['requester_name'] or t['requester_email'] or ''} - "
-                        f"{t['assigned_to'] or 'unassigned'} - took {duration_text(t['hours'])}")
-        table(("#", "Closed this week", "Requester", "Assigned", "Took"),
+                        f"took {duration_text(t['hours'])}")
+        table(("#", "Closed this week", "Requester", "Took"),
               [(link(t, f"#{t['id']}"), link(t, t["subject"]), escape(t["requester_name"] or t["requester_email"] or ""),
-                escape(t["assigned_to"] or "unassigned"), escape(duration_text(t["hours"]))) for t in week["closed"][:30]])
+                escape(duration_text(t["hours"]))) for t in week["closed"][:30]])
         if len(week["closed"]) > 30:
             text.append(f"  …and {len(week['closed']) - 30} more")
 

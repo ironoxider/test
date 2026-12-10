@@ -105,11 +105,14 @@ server to set up.
     sent their own copy when their address is known (replies by email). Both can be turned off on Email setup.
   - **Daily digest**: at a set time (weekdays only, if you like) the team gets one email listing every open ticket
     by priority, with links; **Send the digest now** shows what it looks like. It can also include **this week
-    so far** (tickets opened and closed since Monday, closed tickets by who they were assigned to, how long they
-    took) and the **to-do list** from Todoist. "Also send the digest to" adds people, such as a supervisor, who
+    so far** (tickets opened and closed since Monday, how long they took, and who sent in the most this week and
+    this month) and the **to-do list** from Todoist. "Also send the digest to" adds people, such as a supervisor, who
     get only the digest and none of the emails about each ticket; replies to the digest don't become tickets.
   - Links in these emails use this computer's network address, so they open on other computers while Device
     Inventory is running with "Allow phones and other computers" on in Settings.
+- **Who sends tickets** (Help Desk page): everyone who put in tickets this week, month, school year (from
+  August 1), all time or between two dates, most first, with their share and how many are still open; download
+  it as a CSV. People are counted by email address.
 - **Unread tickets and the live board**: tickets with a new email or reply nobody has opened yet are **unread**:
   marked in the queue (with an Unread tab) and turning the Help Desk count in the menu red. **Live board** (on the
   Help Desk page) is a full-screen view for a monitor in the IT office: the school seal and a large clock, then

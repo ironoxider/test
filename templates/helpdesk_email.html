@@ -136,7 +136,7 @@
     <label class="checkbox wide"><input type="checkbox" name="digest_weekdays" value="1" {% if mail.digest_weekdays %}checked{% endif %}>
       Weekdays only (no digest on Saturday and Sunday)</label>
     <label class="checkbox wide"><input type="checkbox" name="digest_week" value="1" {% if mail.digest_week %}checked{% endif %}>
-      Include this week so far: tickets opened and closed since Monday, who closed them, and how long they took</label>
+      Include this week so far: tickets opened and closed since Monday, how long they took, and who sent in the most</label>
     <label class="checkbox wide"><input type="checkbox" name="digest_todos" value="1" {% if mail.digest_todos %}checked{% endif %}>
       Include the to-do list from Todoist (as set up under <a href="{{ url_for('helpdesk.todo_setup') }}">To-do list</a>)</label>
     <label class="wide">Also send the digest to (and nothing else)

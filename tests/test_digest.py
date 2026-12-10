@@ -73,8 +73,9 @@ def test_digest_has_this_week_so_far(app, client, gmail):
     db.commit()
     client.post("/helpdesk/email/digest")
     text = plain(digests(gmail)[0])
-    assert "2 opened and 2 closed since Monday" in text and "Closed by: Rafael Ortiz 2." in text
-    assert "Projector lamp - Grace Hopper - Rafael Ortiz - took 3.0 hr" in text
+    assert "2 opened and 2 closed since Monday" in text and "Closed by" not in text
+    assert "Most tickets this week: Grace Hopper 2" in text
+    assert "Projector lamp - Grace Hopper - took 3.0 hr" in text
     assert "New staff account" in text and "Last week's printer" not in text
     assert "OPEN TICKETS (1)" in text and "Wifi in W401" in text
     html = digests(gmail)[0].get_body(("html",)).get_content()
@@ -119,3 +120,45 @@ def test_replies_to_the_digest_are_not_tickets(app, client, gmail):
 def test_duration_text():
     assert mailsync.duration_text(0.2) == "12 min" and mailsync.duration_text(5) == "5.0 hr"
     assert mailsync.duration_text(30) == "30 hr" and mailsync.duration_text(96) == "4 days"
+
+
+# ------------------------------------------------------------------ who sends tickets (2.9.7)
+
+
+def add_tickets(app, people):
+    """people: [(name, email, days ago)]"""
+    db = db_for(app)
+    now = datetime.now().astimezone()
+    for name, email, days in people:
+        db.execute("INSERT INTO tickets (subject, requester_name, requester_email, status, created_at)"
+                   " VALUES ('x', ?, ?, 'Open', ?)", (name, email, utc(now - timedelta(days=days))))
+    db.commit()
+
+
+def test_who_sends_tickets(app, client):
+    add_tickets(app, [("Grace Hopper", "ghopper@thehudsonschool.org", 0)] * 3
+                + [("Grace H.", "GHopper@thehudsonschool.org", 400),  # same person, other name, long ago
+                   ("Ada Lovelace", "alovelace@thehudsonschool.org", 0), (None, "alan@thehudsonschool.org", 0)])
+    page = client.get("/helpdesk/requesters?period=all").data.decode()
+    assert "6 tickets from 3 people" in page
+    assert page.index("Grace") < page.index("Ada Lovelace") and "ghopper@thehudsonschool.org" in page
+    assert ">4<" in page.replace("<strong>", "").replace("</strong>", "")
+    assert "/helpdesk/?view=all&amp;q=ghopper@thehudsonschool.org" in page
+    week = client.get("/helpdesk/requesters?period=week").data.decode()
+    assert "5 tickets from 3 people" in week
+    csv = client.get("/helpdesk/requesters?period=all&format=csv")
+    lines = csv.data.decode().splitlines()
+    assert lines[0].startswith("Rank,Name,Email,Tickets") and lines[1].startswith("1,Grace")
+    assert ",4,67%," in lines[1] and "attachment" in csv.headers["Content-Disposition"]
+    custom = client.get("/helpdesk/requesters?period=custom&from=2000-01-01&to=2000-12-31").data.decode()
+    assert "No tickets" in custom
+    assert "Who sends tickets" in client.get("/helpdesk/").data.decode()
+
+
+def test_periods():
+    now = datetime(2026, 3, 18, 10, 0).astimezone()
+    assert mailsync.period_range("year", now=now)[2] == "this school year (since August 1, 2025)"
+    assert mailsync.period_range("month", now=now)[2] == "March 2026"
+    since, until, label = mailsync.period_range("custom", "2026-01-05", "2026-01-09", now=now)
+    assert label == "Jan 5, 2026 to Jan 9, 2026" and since < until
+    assert mailsync.period_range("custom", "bad", "", now=now)[2] == "all time"
