@@ -16,7 +16,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parseaddr, parsedate_to_datetime
 
@@ -42,6 +42,8 @@ DEFAULTS = {"mail_enabled": False, "mail_interval": 2, "mail_auto_reply": True,
             # The IT team: who hears about new tickets and replies, and gets the daily digest.
             "mail_team": "", "notify_new": True, "notify_replies": True,
             "digest_enabled": False, "digest_time": "07:30", "digest_weekdays": True,
+            # Who gets only the digest (e.g. a supervisor), and what it includes besides open tickets.
+            "digest_extra": "", "digest_week": True, "digest_todos": True,
             "mail_link_base": "", "mail_ack_template": "",
             # The email a requester gets when their ticket is closed (blank template = the standard one).
             "mail_close_notify": True, "mail_close_template": "",
@@ -314,6 +316,11 @@ def process_mailbox(client, db, cfg, mailbox):
             counts["skipped"] += 1
             continue
         team = team_addresses(cfg)
+        if not ticket and DIGEST_RE.search(parsed["subject"]):
+            # A reply to the daily digest (e.g. from a supervisor): not a help desk request.
+            client.add_label(gmail_id, skipped_label)
+            counts["skipped"] += 1
+            continue
         if not ticket and parsed["from_email"] in team and TEAM_TAG_RE.search(parsed["subject"]):
             # A team member answering a help desk email whose ticket is gone: not a new ticket.
             client.add_label(gmail_id, skipped_label)
@@ -729,11 +736,66 @@ def open_tickets_for_digest(db):
         " t.created_at LIMIT 200").fetchall()
 
 
-def digest_email(db, cfg, mailbox, to):
-    """The daily summary of open tickets, as an email (plain text and HTML)."""
+DIGEST_RE = re.compile(r"\[Help Desk\] Daily digest", re.I)
+CELL = 'style="padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top"'
+HEAD = 'style="text-align:left;padding:4px 8px;border-bottom:2px solid #999"'
+
+
+def digest_addresses(cfg):
+    """Everyone who gets the digest: the IT team, then those who get only the digest (e.g. a supervisor)."""
+    extra = team_addresses({"mail_team": cfg.get("digest_extra") or ""})
+    return list(dict.fromkeys(team_addresses(cfg) + extra))
+
+
+def week_start(now=None):
+    """Monday 00:00 this week (local time), as the UTC text the database uses."""
+    now = (now or datetime.now()).astimezone()
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    return monday.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def duration_text(hours):
+    if hours is None:
+        return ""
+    if hours < 1:
+        return f"{max(1, round(hours * 60))} min"
+    if hours < 48:
+        return f"{hours:.0f} hr" if hours >= 10 else f"{hours:.1f} hr"
+    return f"{hours / 24:.0f} days"
+
+
+def week_summary(db, now=None):
+    since = week_start(now)
+    opened = db.execute("SELECT COUNT(*) FROM tickets WHERE created_at >= ?", (since,)).fetchone()[0]
+    closed = db.execute(
+        "SELECT t.*, (julianday(t.closed_at) - julianday(t.created_at)) * 24 AS hours FROM tickets t"
+        " WHERE t.status = 'Closed' AND t.closed_at >= ? ORDER BY t.closed_at DESC", (since,)).fetchall()
+    by_person = {}
+    for t in closed:
+        by_person[t["assigned_to"] or "Unassigned"] = by_person.get(t["assigned_to"] or "Unassigned", 0) + 1
+    hours = [t["hours"] for t in closed if t["hours"] is not None]
+    return {"opened": opened, "closed": closed, "by_person": sorted(by_person.items(), key=lambda kv: -kv[1]),
+            "average": (sum(hours) / len(hours)) if hours else None}
+
+
+def digest_todos(cfg):
+    """(to-dos, error) for the digest, using the To-do list settings; ([], None) if Todoist isn't set up."""
+    import todoist
+    tcfg = todoist.config()
+    if not cfg.get("digest_todos", True) or not tcfg["token"]:
+        return [], None
+    try:
+        return todoist.fetch(tcfg)[:max(1, int(tcfg["todoist_limit"] or 50))], None
+    except todoist.TodoistError as e:
+        return [], str(e)
+
+
+def digest_email(db, cfg, mailbox, to, now=None):
+    """The daily summary: open tickets, this week so far, and the to-do list (plain text and HTML)."""
     from html import escape
+    now = now or datetime.now()
     tickets = open_tickets_for_digest(db)
-    closed = db.execute("SELECT COUNT(*) FROM tickets WHERE closed_at >= datetime('now', '-1 day')").fetchone()[0]
+    closed_day = db.execute("SELECT COUNT(*) FROM tickets WHERE closed_at >= datetime('now', '-1 day')").fetchone()[0]
     counts = {
         "open": len(tickets), "new": sum(t["status"] == "New" for t in tickets),
         "unassigned": sum(not t["assigned_to"] for t in tickets),
@@ -741,51 +803,105 @@ def digest_email(db, cfg, mailbox, to):
     }
     summary = (f"{counts['open']} open ticket{'s' if counts['open'] != 1 else ''}: {counts['new']} new, "
                f"{counts['unassigned']} unassigned, {counts['urgent']} high or urgent. "
-               f"{closed} closed in the last 24 hours.")
-    lines = [summary, ""]
+               f"{closed_day} closed in the last 24 hours.")
+    text, html = [summary, ""], []
+
+    def heading(title):
+        text.extend(["", title.upper(), ""])
+        html.append(f'<h3 style="font-family:sans-serif;margin:18px 0 6px;color:#a71e2f;'
+                    f'border-bottom:2px solid #f4b81c;padding-bottom:3px">{escape(title)}</h3>')
+
+    def table(headers, rows):
+        if rows:
+            html.append('<table style="border-collapse:collapse;font-family:sans-serif;font-size:14px"><tr>'
+                        + "".join(f"<th {HEAD}>{h}</th>" for h in headers) + "</tr>"
+                        + "".join("<tr>" + "".join(f"<td {CELL}>{c}</td>" for c in r) + "</tr>" for r in rows)
+                        + "</table>")
+
+    def link(t, label):
+        return f'<a href="{escape(ticket_url(t["id"], cfg))}">{escape(label)}</a>'
+
+    # This week
+    if cfg.get("digest_week", True):
+        week = week_summary(db, now)
+        heading("This week so far")
+        line = (f"{week['opened']} opened and {len(week['closed'])} closed since Monday"
+                + (f"; closed tickets took {duration_text(week['average'])} on average" if week["average"] is not None else "")
+                + ".")
+        people = ", ".join(f"{name} {n}" for name, n in week["by_person"])
+        text.append(line + (f" Closed by: {people}." if people else ""))
+        html.append(f'<p style="font-family:sans-serif;margin:0 0 8px">{escape(line)}'
+                    + (f"<br>Closed by: {escape(people)}" if people else "") + "</p>")
+        for t in week["closed"][:30]:
+            text.append(f"  #{t['id']} {t['subject']} - {t['requester_name'] or t['requester_email'] or ''} - "
+                        f"{t['assigned_to'] or 'unassigned'} - took {duration_text(t['hours'])}")
+        table(("#", "Closed this week", "Requester", "Assigned", "Took"),
+              [(link(t, f"#{t['id']}"), link(t, t["subject"]), escape(t["requester_name"] or t["requester_email"] or ""),
+                escape(t["assigned_to"] or "unassigned"), escape(duration_text(t["hours"]))) for t in week["closed"][:30]])
+        if len(week["closed"]) > 30:
+            text.append(f"  …and {len(week['closed']) - 30} more")
+
+    # Open tickets
+    heading(f"Open tickets ({counts['open']})")
     rows = []
     for t in tickets:
         age = core.time_ago(t["created_at"]).replace(" ago", "")
-        lines.append(f"#{t['id']} [{t['priority']}, {t['status']}] {t['subject']} - "
-                     f"{t['requester_name'] or t['requester_email'] or ''}"
-                     f"{' - ' + t['location'] if t['location'] else ''} - "
-                     f"{t['assigned_to'] or 'unassigned'} - open {age}\n  {ticket_url(t['id'], cfg)}")
-        rows.append(
-            "<tr>" + "".join(f'<td style="padding:4px 8px;border-bottom:1px solid #ddd">{c}</td>' for c in (
-                f'<a href="{escape(ticket_url(t["id"], cfg))}">#{t["id"]}</a>',
-                f'<a href="{escape(ticket_url(t["id"], cfg))}">{escape(t["subject"])}</a>',
-                escape(t["requester_name"] or t["requester_email"] or ""), escape(t["location"] or ""),
-                escape(t["devices"] or ""), escape(t["priority"]), escape(t["status"]),
-                escape(t["assigned_to"] or "unassigned"), escape(age))) + "</tr>")
+        text.append(f"#{t['id']} [{t['priority']}, {t['status']}] {t['subject']} - "
+                    f"{t['requester_name'] or t['requester_email'] or ''}"
+                    f"{' - ' + t['location'] if t['location'] else ''} - "
+                    f"{t['assigned_to'] or 'unassigned'} - open {age}\n  {ticket_url(t['id'], cfg)}")
+        rows.append((link(t, f"#{t['id']}"), link(t, t["subject"]),
+                     escape(t["requester_name"] or t["requester_email"] or ""), escape(t["location"] or ""),
+                     escape(t["devices"] or ""), escape(t["priority"]), escape(t["status"]),
+                     escape(t["assigned_to"] or "unassigned"), escape(age)))
     if not tickets:
-        lines.append("No open tickets.")
-    lines += ["", f"Help Desk: {link_base(cfg)}/helpdesk/"]
-    head = "".join(f'<th style="text-align:left;padding:4px 8px;border-bottom:2px solid #999">{h}</th>' for h in
-                   ("#", "Subject", "Requester", "Location", "Devices", "Priority", "Status", "Assigned", "Open for"))
+        text.append("No open tickets.")
+        html.append('<p style="font-family:sans-serif">No open tickets.</p>')
+    table(("#", "Subject", "Requester", "Location", "Devices", "Priority", "Status", "Assigned", "Open for"), rows)
+
+    # To-do list
+    todos, todo_error = digest_todos(cfg)
+    if todos or todo_error:
+        heading(f"To-do list ({len(todos)})" if todos else "To-do list")
+        if todo_error:
+            text.append(f"Todoist couldn't be read: {todo_error}")
+            html.append(f'<p style="font-family:sans-serif;color:#c62828">Todoist couldn\'t be read: {escape(todo_error)}</p>')
+        flags = {4: "#d1453b", 3: "#eb8909", 2: "#246fe0"}
+        items = []
+        for t in todos:
+            when = (t["due_text"] + (f" {t['time']}" if t["time"] else "")) if t["due_text"] else ""
+            text.append(f"[ ] {t['content']}" + (f" ({when})" if when else ""))
+            color = flags.get(t["priority"], "#999")
+            items.append(f'<li style="margin:3px 0"><span style="color:{color}">&#9679;</span> {escape(t["content"])}'
+                         + (f' <span style="color:{"#c62828" if t["overdue"] else "#777"}">· {escape(when)}</span>' if when else "")
+                         + "</li>")
+        if items:
+            html.append('<ul style="font-family:sans-serif;font-size:14px;list-style:none;padding-left:4px;margin:0">'
+                        + "".join(items) + "</ul>")
+
+    text += ["", f"Help Desk: {link_base(cfg)}/helpdesk/", "(Replies to this email aren't read by the help desk.)"]
     school = escape(app_settings.SCHOOL_NAME)
     html_body = (f'<div style="font-family:sans-serif;background:#121212;color:#fff;padding:10px 14px;'
                  f'border-bottom:4px solid #a71e2f"><span style="color:#f4b81c;font-weight:bold;letter-spacing:1px;'
                  f'text-transform:uppercase;font-size:12px">{school}</span><br>'
                  f'<strong style="font-size:18px">IT Help Desk daily digest</strong></div>'
-                 f'<p style="font-family:sans-serif">{escape(summary)}</p>'
-                 + (f'<table style="border-collapse:collapse;font-family:sans-serif;font-size:14px">'
-                    f'<tr>{head}</tr>{"".join(rows)}</table>' if rows else "<p>No open tickets.</p>")
-                 + f'<p style="font-family:sans-serif"><a href="{escape(link_base(cfg))}/helpdesk/">Open the Help Desk</a></p>')
-    now = datetime.now()
-    subject = f"[Help Desk] {now:%A, %B} {now.day}: {counts['open']} open, {counts['new']} new"
-    return build_team_email(cfg, mailbox, to, subject, "\n".join(lines), html_body)
+                 f'<p style="font-family:sans-serif">{escape(summary)}</p>' + "".join(html)
+                 + f'<p style="font-family:sans-serif;margin-top:18px"><a href="{escape(link_base(cfg))}/helpdesk/">Open the Help Desk</a>'
+                 f' <span style="color:#777">· Replies to this email aren\'t read by the help desk.</span></p>')
+    subject = f"[Help Desk] Daily digest, {now:%A, %B} {now.day}: {counts['open']} open, {counts['new']} new"
+    return build_team_email(cfg, mailbox, to, subject, "\n".join(text), html_body)
 
 
 def send_digest(client=None):
     """Send the daily digest now. Returns an error message, or None."""
     cfg = config()
-    team = team_addresses(cfg)
-    if not team:
-        return "Add the IT team's email addresses first."
+    to = digest_addresses(cfg)
+    if not to:
+        return "Add the IT team's email addresses (or the digest-only addresses) first."
     if not connected() or not cfg["mailbox"]:
         return "The help desk mailbox isn't connected."
     try:
-        msg = digest_email(core.get_db(), cfg, cfg["mailbox"], team)
+        msg = digest_email(core.get_db(), cfg, cfg["mailbox"], to)
         (client or get_client()).send(msg.as_bytes())
     except gmail_api.GmailError as e:
         return str(e)

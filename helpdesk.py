@@ -695,7 +695,14 @@ def email_setup():
             if link and not link.startswith(("http://", "https://")):
                 flash("The link address must start with http:// or https://.", "error")
                 return redirect(url_for("helpdesk.email_setup") + "#team")
-            changes |= {"mail_team": ", ".join(mailsync.team_addresses({"mail_team": team_text})),
+            extra_text = f.get("digest_extra") or ""
+            bad = [w for w in re.split(r"[\s,;]+", extra_text) if w and not EMAIL_RE.fullmatch(w)]
+            if bad:
+                flash("These digest addresses don't look right: " + ", ".join(bad), "error")
+                return redirect(url_for("helpdesk.email_setup") + "#team")
+            changes |= {"digest_extra": ", ".join(mailsync.team_addresses({"mail_team": extra_text})),
+                        "digest_week": bool(f.get("digest_week")), "digest_todos": bool(f.get("digest_todos")),
+                        "mail_team": ", ".join(mailsync.team_addresses({"mail_team": team_text})),
                         "notify_new": bool(f.get("notify_new")), "notify_replies": bool(f.get("notify_replies")),
                         "notify_sent": bool(f.get("notify_sent")), "notify_closed": bool(f.get("notify_closed")),
                         "digest_enabled": bool(f.get("digest_enabled")), "digest_time": digest_time,
