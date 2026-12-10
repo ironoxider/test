@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS tickets (
     unread            INTEGER NOT NULL DEFAULT 0,      -- 1 = new email or reply nobody has opened yet
     alerted_at        TEXT,                            -- when it last asked for the office light
     alert_reason      TEXT,                            -- new, reply or urgent
+    status_token      TEXT,                            -- the requester's private status link (statuspages.py)
     created_at        TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at        TEXT NOT NULL DEFAULT (datetime('now')),
     closed_at         TEXT
@@ -125,3 +126,5 @@ CREATE TABLE IF NOT EXISTS ticket_attachments (
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_ticket_attachments_ticket ON ticket_attachments(ticket_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_status_token ON tickets(status_token);

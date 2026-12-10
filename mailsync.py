@@ -612,6 +612,7 @@ ACK_PLACEHOLDERS = {
     "ticket": "the ticket number (only IT uses it; the standard emails leave it out)",
     "team": "the name on emails sent", "school": "The Hudson School",
     "date": "today's date", "weekday": "today's day, e.g. Friday",
+    "status_link": "the link to their request's status page (when status pages are on)",
 }
 
 
@@ -631,9 +632,15 @@ def ack_values(ticket_id, subject, from_name, from_email, cfg, today=None):
 
 
 def send_acknowledgement(client, db, ticket_id, parsed, cfg, mailbox):
+    import statuspages
     ticket = _hd().get_ticket(db, ticket_id)
-    body = ack_text(cfg.get("mail_ack_template"),
-                    ack_values(ticket_id, ticket["subject"], parsed.get("from_name"), parsed.get("from_email"), cfg))
+    values = ack_values(ticket_id, ticket["subject"], parsed.get("from_name"), parsed.get("from_email"), cfg)
+    status = statuspages.config()
+    if status["status_enabled"]:
+        values["status_link"] = statuspages.status_url(db, ticket_id, status)
+    body = ack_text(cfg.get("mail_ack_template"), values)
+    if status["status_enabled"] and status["status_in_ack"] and values["status_link"] not in body:
+        body += f"\n\nYou can check on this request anytime: [see where it stands]({values['status_link']})"
     send_on_ticket(client, db, ticket_id, body, cfg, mailbox, "auto", cfg["mail_from_name"])
     db.commit()
 

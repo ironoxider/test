@@ -367,3 +367,24 @@ table.requesters td.share { min-width: 160px; }
 .share-track { display: inline-block; width: 120px; vertical-align: middle; margin-right: 6px; }
 .share-bar { display: block; height: 10px; border-radius: 5px; background: var(--accent); }
 table.requesters .small-note { display: block; }
+/* Status pages for staff (statuspages.py) */
+.status-main { max-width: 720px; }
+.status-main h1 { margin: 0 0 18px; overflow-wrap: anywhere; }
+.status-steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 0; margin: 0 0 18px;
+  counter-reset: step; }
+.status-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  color: var(--muted); font-size: 0.92em; }
+.status-steps li::before { content: ""; position: absolute; top: 10px; left: -50%; width: 100%; height: 4px; background: var(--border); z-index: 0; }
+.status-steps li:first-child::before { display: none; }
+.status-steps li.done::before, .status-steps li.current::before { background: var(--hudson-red); }
+.status-steps .dot { position: relative; z-index: 1; width: 24px; height: 24px; border-radius: 50%; background: var(--panel);
+  border: 4px solid var(--border); }
+.status-steps li.done .dot { background: var(--hudson-red); border-color: var(--hudson-red); }
+.status-steps li.current .dot { border-color: var(--hudson-red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--hudson-gold) 45%, transparent); }
+.status-steps li.done, .status-steps li.current { color: var(--text); }
+.status-steps li.current { font-weight: 700; }
+.status-now { background: var(--panel); border: 1px solid var(--border); border-left: 6px solid var(--hudson-gold);
+  border-radius: 10px; padding: 12px 16px; margin-bottom: 18px; }
+.status-now p { margin: 4px 0; }
+.status-history { list-style: none; padding: 0; }
+.status-history li { padding: 6px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

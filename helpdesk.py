@@ -854,6 +854,45 @@ def requesters():
                            csv_url=url_for("helpdesk.requesters", period=period, format="csv", **extra))
 
 
+@bp.route("/status-pages", methods=["GET", "POST"])
+def status_setup():
+    """Status pages for staff, and which addresses the app answers on."""
+    import ipaddress
+    path = current_app.config["SETTINGS_PATH"]
+    if request.method == "POST":
+        f = request.form
+        changes = {"status_enabled": bool(f.get("status_enabled")), "status_in_ack": bool(f.get("status_in_ack"))}
+        for name in ("status_address", "it_address"):
+            value = (f.get(name) or "").strip()
+            if value:
+                try:
+                    ipaddress.IPv4Address(value)
+                except ValueError:
+                    flash(f"{value} isn't an IP address like 10.0.5.21.", "error")
+                    return redirect(url_for("helpdesk.status_setup"))
+            changes[name] = value
+        try:
+            changes["status_port"] = min(65535, max(1, int(f.get("status_port") or 8080)))
+        except ValueError:
+            changes["status_port"] = 8080
+        base = (f.get("status_link_base") or "").strip().rstrip("/")
+        if base and not base.startswith(("http://", "https://")):
+            flash("The address for status links must start with http:// or https://.", "error")
+            return redirect(url_for("helpdesk.status_setup"))
+        changes["status_link_base"] = base
+        if changes["status_address"] and changes["status_address"] == changes["it_address"]:
+            flash("Use two different addresses (for example Wi-Fi for status pages and Ethernet for IT).", "error")
+            return redirect(url_for("helpdesk.status_setup"))
+        app_settings.update(path, **changes)
+        flash("Saved. Close Device Inventory and open it again to use the new addresses.", "success")
+        return redirect(url_for("helpdesk.status_setup"))
+    import statuspages
+    cfg = statuspages.config()
+    return render_template("helpdesk_status_setup.html", cfg=cfg, addresses=app_settings.lan_addresses(),
+                           link_base=statuspages.link_base(cfg), running=current_app.config.get("LISTENERS"),
+                           port=current_app.config.get("LISTEN_PORT") or 5000)
+
+
 @bp.route("/todo/<task_id>/done", methods=["POST"])
 def todo_done(task_id):
     """Tick a Todoist item on the board."""

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Status pages · Help Desk{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('helpdesk.queue') }}">← Help Desk</a></p>
+<h1>Status pages</h1>
+<p>Staff can check where their request stands with a private link in the automatic reply: no sign-in, and the page
+  shows only their request's subject, its status (Received, In progress, Waiting on you, Done) and a short history,
+  never IT names, notes, devices or ticket numbers.</p>
+
+<div class="email-status">
+  <p><strong>Right now</strong>
+    {% if running %}Device Inventory answers on: {% for item in running %}<br><code>{{ item[0] }}</code> {{ item[1] }}{% endfor %}
+    {% else %}(started without the launcher){% endif %}</p>
+  {% if cfg.status_enabled %}<p>Status links in emails look like <code>{{ link_base }}/status/…</code></p>{% endif %}
+</div>
+
+<form method="post" class="device-form">
+  <fieldset>
+    <legend>Status pages</legend>
+    <label class="checkbox wide"><input type="checkbox" name="status_enabled" value="1" {% if cfg.status_enabled %}checked{% endif %}>
+      Turn on status pages</label>
+    <label class="checkbox wide"><input type="checkbox" name="status_in_ack" value="1" {% if cfg.status_in_ack %}checked{% endif %}>
+      Put the link in the automatic reply ("You can check on this request anytime"), or place it yourself with
+      <code>{status_link}</code> in the message on Email setup</label>
+    <label>Status pages on this address
+      <input name="status_address" value="{{ cfg.status_address }}" list="my-addresses" placeholder="All of this computer's addresses" spellcheck="false"></label>
+    <label>Port
+      <input type="number" name="status_port" min="1" max="65535" value="{{ cfg.status_port }}"></label>
+    <p class="wide muted small-note">This address and port show status pages and nothing else, so it's safe for everyone on
+      the school network: use this computer's <strong>Wi-Fi</strong> address. Port 8080 is a good choice (80 can need
+      administrator rights on a Mac or Linux).</p>
+  </fieldset>
+  <fieldset>
+    <legend>The IT side</legend>
+    <label>Other computers reach the full Device Inventory on
+      <input name="it_address" value="{{ cfg.it_address }}" list="my-addresses" placeholder="All of this computer's addresses" spellcheck="false"></label>
+    <p class="wide muted small-note">Use this computer's <strong>Ethernet</strong> address, on the IT network. The full app
+      then answers only there (port {{ port }}) and on this computer itself, not on the Wi-Fi address. Other computers
+      also need "Allow phones and other computers" on in <a href="{{ url_for('settings') }}#phone">Settings</a>.
+      {% if cfg.status_address and not cfg.it_address %}<strong class="error-text">Without an address here, the full app
+      is also reachable on the status address ({{ cfg.status_address }}:{{ port }}).</strong>{% endif %}</p>
+  </fieldset>
+  <fieldset>
+    <legend>Later</legend>
+    <label class="wide">Address for status links (optional)
+      <input name="status_link_base" value="{{ cfg.status_link_base }}" placeholder="{{ link_base }} (automatic)" spellcheck="false"></label>
+    <p class="wide muted small-note">When the school's DNS has a name for this (for example
+      <code>https://helpdesk.thehudsonschool.org</code>), put it here and new links use it.</p>
+  </fieldset>
+  <datalist id="my-addresses">{% for a in addresses %}<option value="{{ a }}">{% endfor %}</datalist>
+  <p class="muted small-note">This computer's addresses: {{ addresses|join(', ') or 'none found' }}. To tell which is which:
+    on Windows run <code>ipconfig</code>, on a Mac hold Option and click the Wi-Fi icon. Give this computer fixed addresses
+    (a DHCP reservation) so links keep working. Changes take effect when Device Inventory is opened again.</p>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+{% endblock %}

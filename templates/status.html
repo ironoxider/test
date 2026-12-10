@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Your request · {{ SCHOOL_NAME }} IT Help Desk</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="status-page">
+  <header class="topbar">
+    <span class="brand">
+      <img src="{{ url_for('static', filename='hudson-logo.png') }}" alt="" width="44" height="44">
+      <span><span class="brand-school">{{ SCHOOL_NAME }}</span><span class="brand-app">IT Help Desk</span></span></span>
+  </header>
+  <main class="status-main">
+    <p class="muted">Your request</p>
+    <h1>{{ ticket.subject }}</h1>
+    <ol class="status-steps" aria-label="Where your request stands">
+      {% for name in steps %}
+      <li class="{{ 'done' if loop.index0 < step }}{{ ' current' if loop.index0 == step }}">
+        <span class="dot" aria-hidden="true"></span><span>{{ name }}</span></li>
+      {% endfor %}
+    </ol>
+    <div class="status-now">
+      {% if step == 0 %}<p><strong>We've received your request.</strong> Someone from IT will pick it up soon.</p>
+      {% elif step == 1 %}<p><strong>We're working on it.</strong>{% if reopened %} (It was reopened after your reply.){% endif %}</p>
+      {% elif step == 2 %}<p><strong>We're waiting to hear from you.</strong> Please check your email and reply there.</p>
+      {% else %}<p><strong>Done.</strong> If it isn't fixed, reply to our last email and we'll reopen it.</p>{% endif %}
+      <p class="muted">Sent {{ ticket.created_at|localtime }} · last update {{ ticket.updated_at|ago }}</p>
+    </div>
+    {% if history %}
+    <h2>History</h2>
+    <ul class="status-history">
+      {% for words, when in history %}<li><span>{{ words }}</span> <span class="muted">{{ when|localtime }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+    <p class="muted small-note">To add details or photos, reply to the email about this request. This page only shows where
+      your request stands; it updates when you reload it.</p>
+  </main>
+</body>
+</html>

@@ -134,7 +134,9 @@ def create_app(test_config=None):
 
     register_routes(app)
     import helpdesk  # noqa: E402  (imported here: it uses this module's helpers)
+    import statuspages  # noqa: E402
     app.register_blueprint(helpdesk.bp)
+    app.register_blueprint(statuspages.bp)
 
     @app.context_processor
     def option_lists():
@@ -193,7 +195,7 @@ def init_db():
     upgrade_options_table(db)
     old_tickets = rename_v1_tickets(db)
     add_missing_columns(db, {"tickets": ["gmail_thread_id", "unread INTEGER NOT NULL DEFAULT 0",
-                                         "alerted_at", "alert_reason"],
+                                         "alerted_at", "alert_reason", "status_token"],
                              "ticket_messages": ["author_email", "message_id", "gmail_id", "gmail_thread_id"]})
     db.executescript(schema)
     if old_tickets:
@@ -414,7 +416,7 @@ def is_this_computer(addr):
 # Pages that can only be opened on the computer running the app.
 LOCAL_ONLY = {"settings", "backup_download", "backup_now", "backup_auto_now", "helpdesk.email_setup", "helpdesk.light_setup",
               "helpdesk.email_connect", "helpdesk.email_oauth", "helpdesk.email_disconnect",
-              "helpdesk.todo_setup"}
+              "helpdesk.todo_setup", "helpdesk.status_setup"}
 
 
 def light_key_ok():
@@ -433,6 +435,8 @@ def check_remote_access():
         return None
     if request.endpoint in ("helpdesk.light_status", "helpdesk.light_ack") and light_key_ok():
         return None  # the alert light's Pi on another computer
+    if request.endpoint == "status.page" or request.environ.get("inventory.status_door"):
+        return None  # staff checking on their request (the status address serves nothing else)
     allowed = app_settings.load(current_app.config["SETTINGS_PATH"]).get("allow_network", False)
     if not allowed:
         return render_template("remote_blocked.html", reason="off"), 403

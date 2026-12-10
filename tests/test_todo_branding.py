@@ -111,7 +111,7 @@ def test_email_page_shows_editor_and_preview_data(client):
 def test_branding_on_pages_and_assets(app, client):
     page = text(client.get("/"))
     assert "The Hudson School" in page and "hudson-logo.png" in page and "favicon.png" in page
-    assert "Device Inventory version 2.9.8" in page
+    assert "Device Inventory version 2.10" in page
     for name in ("hudson-logo.png", "favicon.png"):
         resp = client.get(f"/static/{name}")
         assert resp.status_code == 200 and resp.data[:8] == b"\x89PNG\r\n\x1a\n"

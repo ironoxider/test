@@ -112,6 +112,11 @@ server to set up.
 - **Who sends tickets** (Help Desk page): everyone who put in tickets this week, month, school year (from
   August 1), all time or between two dates, most first, with their share and how many are still open; download
   it as a CSV. People are counted by email address.
+- **Status pages for staff** (Help Desk → Status pages): the automatic reply carries a private link where the
+  requester can see where their request stands (Received, In progress, Waiting on you, Done) and a short history,
+  without signing in. The page never shows IT names, notes, devices, ticket numbers or other requests. The status
+  pages can have their own address that shows nothing else (e.g. this computer's Wi-Fi address, port 8080), while
+  other computers reach the full app only on another address (e.g. Ethernet on the IT network). Restart to apply.
 - **Unread tickets and the live board**: tickets with a new email or reply nobody has opened yet are **unread**:
   marked in the queue (with an Unread tab) and turning the Help Desk count in the menu red. **Live board** (on the
   Help Desk page) is a full-screen view for a monitor in the IT office: the school seal and a large clock, then
