@@ -74,7 +74,7 @@ def test_digest_has_this_week_so_far(app, client, gmail):
     client.post("/helpdesk/email/digest")
     text = plain(digests(gmail)[0])
     assert "2 opened and 2 closed since Monday" in text and "Closed by" not in text
-    assert "Most tickets this week: Grace Hopper 2" in text
+    assert "Most tickets" not in text
     assert "Projector lamp - Grace Hopper - took 3.0 hr" in text
     assert "New staff account" in text and "Last week's printer" not in text
     assert "OPEN TICKETS (1)" in text and "Wifi in W401" in text

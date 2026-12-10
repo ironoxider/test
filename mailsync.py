@@ -872,17 +872,8 @@ def digest_email(db, cfg, mailbox, to, now=None):
         line = (f"{week['opened']} opened and {len(week['closed'])} closed since Monday"
                 + (f"; closed tickets took {duration_text(week['average'])} on average" if week["average"] is not None else "")
                 + ".")
-        most = []
-        for period in ("week", "month"):
-            since, until, _ = period_range(period, now=now)
-            top = top_requesters(db, since, until, limit=5)
-            if top:
-                most.append(("Most tickets this week: " if period == "week" else f"Most tickets in {now:%B}: ")
-                            + ", ".join(f"{r['name'] or r['email']} {r['tickets']}" for r in top))
         text.append(line)
-        text.extend(most)
-        html.append(f'<p style="font-family:sans-serif;margin:0 0 8px">{escape(line)}'
-                    + "".join(f"<br>{escape(m)}" for m in most) + "</p>")
+        html.append(f'<p style="font-family:sans-serif;margin:0 0 8px">{escape(line)}</p>')
         for t in week["closed"][:30]:
             text.append(f"  #{t['id']} {t['subject']} - {t['requester_name'] or t['requester_email'] or ''} - "
                         f"took {duration_text(t['hours'])}")

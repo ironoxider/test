@@ -105,8 +105,7 @@ server to set up.
     sent their own copy when their address is known (replies by email). Both can be turned off on Email setup.
   - **Daily digest**: at a set time (weekdays only, if you like) the team gets one email listing every open ticket
     by priority, with links; **Send the digest now** shows what it looks like. It can also include **this week
-    so far** (tickets opened and closed since Monday, how long they took, and who sent in the most this week and
-    this month) and the **to-do list** from Todoist. "Also send the digest to" adds people, such as a supervisor, who
+    so far** (tickets opened and closed since Monday, and how long they took) and the **to-do list** from Todoist. "Also send the digest to" adds people, such as a supervisor, who
     get only the digest and none of the emails about each ticket; replies to the digest don't become tickets.
   - Links in these emails use this computer's network address, so they open on other computers while Device
     Inventory is running with "Allow phones and other computers" on in Settings.
