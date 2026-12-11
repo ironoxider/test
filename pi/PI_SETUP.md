@@ -6,6 +6,7 @@ This sets up a Raspberry Pi 4 (4 GB) in the IT office to:
   everyone on the school network can open it;
 - show the **Help Desk board** full-screen on a monitor;
 - switch the **office light** through a relay when tickets need attention, with a **button** to silence it.
+- **watch the school's servers and systems** and sound the alarm (board, light, email) when one goes down.
 
 There are two ways to set it up:
 
@@ -194,6 +195,43 @@ Useful options on the `ExecStart` line:
 In Device Inventory: **Help Desk → Office light** (on the Pi's own screen or from the Pi's address). Choose
 new tickets, high/urgent tickets and/or requester replies, and whether opening the ticket turns it off.
 **Test the light** turns it on for 15 seconds; **Silence** (also on the board) does what the button does.
+
+## 7. Watching servers and systems
+
+Device Inventory checks the systems you list under **Systems** (in the menu at the top) all the time, and the
+board shows each one as a green or red tile under the ticket counts.
+
+**Add them** on the computer running Device Inventory (the Pi's own screen in Setup A; through the SSH tunnel in
+Setup B): **Systems → + Add a system**, choose the kind of check, and click **Test it now** before **Save**.
+A good first list:
+
+| System | Kind | Address |
+|---|---|---|
+| Internet | Web page | `https://www.google.com` |
+| Firewall / router | Ping | its inside address, e.g. `10.0.0.1` |
+| Domain controller | DNS server, and Port 389 | its address; name to look up: your AD domain |
+| File server | Port | its address, port **445** |
+| Remote Desktop server | Port | its address, port **3389** |
+| Wi-Fi controller, UPS, switches | Web page | `https://10.0.0.x`, tick **Accept self-signed certificates** |
+| Printers | Port | its address, port **9100** (untick **Critical** if a printer shouldn't light the light) |
+
+Windows servers often don't answer ping: use a Port check for them. The Pi (or the VM) must be able to reach each
+address, so check firewalls between VLANs.
+
+**When one goes down** (after the number of failed checks you chose, 2 by default, about 15 seconds):
+
+- the board shows a big red banner with the system, how long it's been down and why, and plays an alarm if you
+  clicked **Sound on**;
+- the office light (or the siren animation) comes on for **critical** systems until someone presses **Silence**
+  or the button; it comes on again if the system comes back and then fails again;
+- the IT team gets an email (the addresses under Help Desk → Email setup), and another when it's back.
+
+Untick **Watch it** on a system to pause it during maintenance. The **Systems** page shows uptime for the last
+24 hours and 7 days and a log of every outage.
+
+**If Device Inventory itself goes down** (Setup B: the VM, or the network between), the board shows "Can't reach
+the help desk server" after about 30 seconds. To have the light come on too, add `--server-down-minutes 3` to the
+light's `ExecStart` line (step 6); the button silences it until the server answers again.
 
 ## Updating Device Inventory later
 

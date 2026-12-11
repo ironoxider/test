@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Systems · Help Desk{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('helpdesk.queue') }}">← Help Desk</a> · <a href="{{ url_for('helpdesk.board') }}">Board</a></p>
+<h1>Systems</h1>
+<p>Device Inventory checks these servers and systems all the time. When one stops answering, the board shows it in red
+  and sounds its alarm, the office light comes on (for systems marked critical), and the IT team gets an email; another
+  email says when it's back.</p>
+
+{% set down = systems|selectattr('state', 'equalto', 'down')|list %}
+<div class="email-status">
+  <p><strong>{% if not systems %}Nothing is being watched yet.{% elif down %}<span class="error-text">{{ down|length }}
+    down: {{ down|map(attribute='name')|join(', ') }}</span>{% else %}All {{ systems|rejectattr('state', 'equalto', 'paused')|list|length }} systems are up.{% endif %}</strong></p>
+  <div class="actions">
+    {% if systems %}<form method="post" action="{{ url_for('systems.check_all') }}"><button type="submit" class="secondary">Check all now</button></form>{% endif %}
+    {% if can_edit %}<a class="button" href="{{ url_for('systems.new') }}">+ Add a system</a>{% endif %}
+  </div>
+  {% if not can_edit %}<p class="muted small-note">Adding and changing systems works on the computer running Device Inventory
+    (or through an SSH tunnel to it; see <code>pi/PI_SETUP.md</code>).</p>{% endif %}
+</div>
+
+{% if systems %}
+<div class="table-wrap">
+<table class="systems">
+  <thead><tr><th></th><th>System</th><th>Checks</th><th>State</th><th class="num">Answer</th><th class="num">24 h</th><th class="num">7 days</th><th>Checked</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for s in systems %}
+    <tr class="sys-row sys-{{ s.state }}">
+      <td><span class="sys-dot" aria-hidden="true"></span></td>
+      <td><strong>{{ s.name }}</strong>{% if not s.critical %} <span class="muted small-note" title="Doesn't turn on the office light">(not critical)</span>{% endif %}
+        {% if s.notes %}<span class="muted small-note sys-notes">{{ s.notes }}</span>{% endif %}</td>
+      <td><span class="mono">{{ s.where }}</span><br><span class="muted small-note">{{ KINDS[s.kind] }}</span></td>
+      <td>{% if s.state == 'down' %}<strong class="error-text">Down</strong> for {{ s.since|lasted }}<br><span class="small-note">{{ s.error }}</span>
+        {% elif s.state == 'up' %}Up{% if s.since %} <span class="muted small-note">for {{ s.since|lasted }}</span>{% endif %}
+        {% elif s.state == 'warn' %}<span class="warn-text">Up, but {{ s.warning }}</span>
+        {% elif s.state == 'checking' %}<span class="warn-text">Up, but {{ s.warning }}</span>
+        {% elif s.state == 'paused' %}<span class="muted">Paused</span>
+        {% else %}<span class="muted">Not checked yet</span>{% endif %}</td>
+      <td class="num">{% if s.ms is not none and s.state != 'down' %}{{ s.ms|round|int }} ms{% endif %}</td>
+      <td class="num">{% if s.uptime_day is not none %}{{ '%g'|format(s.uptime_day) }}%{% endif %}</td>
+      <td class="num">{% if s.uptime_week is not none %}{{ '%g'|format(s.uptime_week) }}%{% endif %}</td>
+      <td class="small-note muted">{% if s.checked_at %}{{ ((now - s.checked_at)|int) }} s ago{% endif %}</td>
+      {% if can_edit %}
+      <td class="row-actions">
+        <form method="post" action="{{ url_for('systems.move', monitor_id=s.id) }}" class="inline">
+          <button type="submit" name="direction" value="up" class="link plain" title="Earlier on the board">↑</button>
+          <button type="submit" name="direction" value="down" class="link plain" title="Later on the board">↓</button></form>
+        <a href="{{ url_for('systems.edit', monitor_id=s.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('systems.delete', monitor_id=s.id) }}" class="inline" onsubmit="return confirm('Stop watching {{ s.name }}?');">
+          <button type="submit" class="link danger">Delete</button></form>
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted small-note">The board lists problems first, then the rest in this order. This page doesn't refresh by itself.</p>
+{% else %}
+<h2>What to watch</h2>
+<ul class="steps">
+  <li><strong>The internet</strong>: a web page such as <code>https://www.google.com</code>.</li>
+  <li><strong>The router / firewall</strong>: ping its inside address (e.g. <code>10.0.0.1</code>).</li>
+  <li><strong>Domain controller and DNS</strong>: a DNS check of its address, and ports 389 (LDAP) and 88 (Kerberos).</li>
+  <li><strong>File server</strong>: port 445; <strong>Remote Desktop</strong> servers: port 3389.</li>
+  <li><strong>Wi-Fi controller, UPS, printers, cameras</strong>: their web page (tick "Accept self-signed certificates"),
+    or ping, or port 9100 for a printer.</li>
+  <li><strong>Websites and services the school runs</strong>: their web page, with a word the page should contain.</li>
+</ul>
+{% endif %}
+
+{% if events %}
+<h2>Recent changes</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>When</th><th>System</th><th>What happened</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr><td class="nowrap">{{ e.created_at|localtime }}</td><td>{{ e.name }}</td>
+      <td>{% if e.status == 'down' %}<strong class="error-text">Went down</strong>{% else %}<span class="ok-text">Back up</span>{% endif %}{% if e.detail %}: {{ e.detail }}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('systems.settings') }}" class="device-form" id="settings">
+  <fieldset>
+    <legend>When a system goes down</legend>
+    <label class="checkbox wide"><input type="checkbox" name="monitor_email_down" value="1" {% if cfg.monitor_email_down %}checked{% endif %} {{ 'disabled' if not can_edit }}>
+      Email the IT team (the addresses on <a href="{{ url_for('helpdesk.email_setup') }}#team">Email setup</a>, sent from the help desk mailbox)</label>
+    <label class="checkbox wide"><input type="checkbox" name="monitor_email_up" value="1" {% if cfg.monitor_email_up %}checked{% endif %} {{ 'disabled' if not can_edit }}>
+      Email them again when it's back up, with how long it was down</label>
+    <label class="checkbox wide"><input type="checkbox" name="light_monitor" value="1" {% if light_monitor %}checked{% endif %} {{ 'disabled' if not can_edit }}>
+      Turn on the <a href="{{ url_for('helpdesk.light_setup') }}">office light</a> (and the board's siren) for critical systems, until someone presses Silence</label>
+    <label>Warn about web certificates expiring within (days)
+      <input type="number" name="monitor_cert_days" min="0" max="90" value="{{ cfg.monitor_cert_days }}" {{ 'disabled' if not can_edit }}></label>
+    {% if can_edit %}<div class="actions wide"><button type="submit">Save</button></div>{% endif %}
+  </fieldset>
+</form>
+<p class="muted small-note">Other screens and scripts can read the state at <code>{{ url_for('systems.status_json', _external=True) }}</code>.</p>
+{% endblock %}

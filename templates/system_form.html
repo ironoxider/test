@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ m.name if monitor_id else 'Add a system' }} · Systems{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('systems.index') }}">← Systems</a></p>
+<h1>{{ 'Edit ' ~ m.name if monitor_id else 'Add a system to watch' }}</h1>
+
+{% if test %}
+<div class="flash {{ 'success' if test.ok else 'error' }}">
+  {% if test.ok %}It answered{% if test.ms is not none %} in {{ test.ms|round|int }} ms{% endif %}.{% if test.cert_days is not none %} Its certificate is good for {{ test.cert_days }} more days.{% endif %}
+  {% else %}No good: {{ test.error }}{% endif %} (Not saved yet.)
+</div>
+{% endif %}
+
+<form method="post" class="device-form system-form" data-kind="{{ m.kind }}">
+  <fieldset>
+    <legend>What to check</legend>
+    <label>Name <input name="name" value="{{ m.name or '' }}" required maxlength="80" placeholder="File server"></label>
+    <label>Kind of check
+      <select name="kind" id="kind">
+        {% for k, label in KINDS.items() %}<option value="{{ k }}" {% if m.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    <label class="wide">Address
+      <input name="target" value="{{ m.target or '' }}" required spellcheck="false" autocomplete="off" id="target"
+             placeholder="10.0.0.5 or fileserver.thehudsonschool.org"></label>
+    <label class="kind-tcp kind-dns">Port
+      <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" list="common-ports" id="port"></label>
+    <datalist id="common-ports">{% for p, label in COMMON_PORTS.items() %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</datalist>
+    <label class="kind-http kind-dns"><span class="kind-http">The page must contain (optional)</span><span class="kind-dns">Name to look up</span>
+      <input name="expect" value="{{ m.expect or '' }}" spellcheck="false" id="expect"></label>
+    <label class="checkbox wide kind-http"><input type="checkbox" name="insecure" value="1" {% if m.insecure %}checked{% endif %}>
+      Accept self-signed certificates (printers, UPS cards, switches and Wi-Fi controllers often have them)</label>
+    <p class="wide muted small-note hint kind-ping">The host must answer a ping. Some Windows servers block ping by default: use a Port check for them.</p>
+    <p class="wide muted small-note hint kind-tcp">Something must accept a connection on this port: 445 file sharing, 3389 Remote Desktop,
+      389 LDAP, 22 SSH, 443 HTTPS, 9100 printers.</p>
+    <p class="wide muted small-note hint kind-http">The full address, e.g. <code>https://www.google.com</code> or <code>https://10.0.0.20</code>.
+      It's up if the page answers (redirects are followed) without an error such as 500 or 404.</p>
+    <p class="wide muted small-note hint kind-dns">The DNS server's address, and a name it should know (blank: www.google.com).
+      Port is 53 unless you change it.</p>
+  </fieldset>
+  <fieldset>
+    <legend>How</legend>
+    <label>Check every (seconds)
+      <input type="number" name="interval_s" min="{{ LIMITS.interval_s[0] }}" max="{{ LIMITS.interval_s[1] }}" value="{{ m.interval_s }}"></label>
+    <label>Wait for an answer (seconds)
+      <input type="number" name="timeout_s" min="{{ LIMITS.timeout_s[0] }}" max="{{ LIMITS.timeout_s[1] }}" value="{{ m.timeout_s }}"></label>
+    <label>Down after this many failed checks in a row
+      <input type="number" name="failures" min="{{ LIMITS.failures[0] }}" max="{{ LIMITS.failures[1] }}" value="{{ m.failures }}"></label>
+    <p class="wide muted small-note">A failed check is tried again after 15 seconds, so with 2 a system is reported down
+      about 15 seconds after it stops answering, and one lost packet doesn't set off the alarm.</p>
+    <label class="checkbox wide"><input type="checkbox" name="critical" value="1" {% if m.critical %}checked{% endif %}>
+      Critical: turn on the office light and the board's siren when it goes down (it's shown and emailed either way)</label>
+    <label class="checkbox wide"><input type="checkbox" name="enabled" value="1" {% if m.enabled %}checked{% endif %}>
+      Watch it (untick to pause, e.g. during maintenance)</label>
+    <label class="wide">Notes (shown on the Systems page)
+      <input name="notes" value="{{ m.notes or '' }}" maxlength="200" placeholder="Rack 2, VM on host A; call the vendor at …"></label>
+  </fieldset>
+  <div class="actions">
+    <button type="submit">Save</button>
+    <button type="submit" name="action" value="test" class="secondary">Test it now</button>
+    <a href="{{ url_for('systems.index') }}">Cancel</a>
+  </div>
+</form>
+<script>
+(function () {
+  "use strict";
+  const form = document.querySelector(".system-form"), kind = document.getElementById("kind");
+  const placeholders = { ping: "10.0.0.5 or fileserver.thehudsonschool.org", tcp: "10.0.0.5 or fileserver.thehudsonschool.org",
+                         http: "https://www.google.com", dns: "10.0.0.2" };
+  function show() {
+    form.dataset.kind = kind.value;
+    document.getElementById("target").placeholder = placeholders[kind.value] || "";
+    document.getElementById("port").placeholder = kind.value === "dns" ? "53" : "";
+    document.getElementById("expect").placeholder = kind.value === "dns" ? "www.google.com" : "";
+  }
+  kind.addEventListener("change", show);
+  show();
+})();
+</script>
+{% endblock %}

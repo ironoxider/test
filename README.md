@@ -43,6 +43,16 @@ server to set up.
   arrive (`pi/helpdesk_light.py`), with a button to silence it. Choose what lights it under Help Desk → Office light.
   Device Inventory can also run on a server or virtual machine with the Pi only showing the board and driving the
   light (Setup B in the guide). When no light is connected, the board shows a siren animation instead.
+- **Systems monitor** (**Systems** in the menu): Device Inventory keeps checking the school's servers and systems
+  (ping, a TCP port such as 445 or 3389, a web page optionally containing some text, or a DNS server answering a
+  lookup) every minute or so. When one stops answering, the board shows a red "system down" banner and plays an
+  alarm, the office light and siren come on for critical systems until someone presses Silence, and the IT team
+  gets an email; another email says when it's back and how long it was down. It's only reported down after a
+  set number of failed checks in a row (retried every 15 seconds), so one lost packet doesn't set it off. Also:
+  uptime over 24 hours and 7 days, a log of every outage, warnings for HTTPS certificates about to expire, pausing
+  a system during maintenance, and `/helpdesk/systems/status.json` for other screens. The board says so loudly
+  if it can't reach Device Inventory itself, and the Pi's light can come on for that too
+  (`--server-down-minutes`). Adding and changing systems works on the computer running Device Inventory.
 - **Help Desk** (replacing Spiceworks, stage 1): a ticket queue for IT staff, under **Help Desk** in the menu.
   - Each ticket has a requester, subject and description, status (New, Open, Waiting, Closed), priority,
     category, the IT staff member it's assigned to, a location, and any number of linked devices.

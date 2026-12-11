@@ -128,3 +128,38 @@ CREATE TABLE IF NOT EXISTS ticket_attachments (
 CREATE INDEX IF NOT EXISTS idx_ticket_attachments_ticket ON ticket_attachments(ticket_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_status_token ON tickets(status_token);
+
+-- Servers and systems the systems monitor watches (monitor.py; Help Desk → Systems).
+-- kind: ping, tcp (a port), http (a web page) or dns (a DNS server answers a lookup of `expect`).
+-- status changes only when a system goes down or comes back; live results are kept in memory.
+CREATE TABLE IF NOT EXISTS monitors (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    target       TEXT NOT NULL,             -- host name or IP address; the URL for http
+    port         INTEGER,
+    expect       TEXT,                      -- http: text the page must contain; dns: the name to look up
+    interval_s   INTEGER NOT NULL DEFAULT 60,
+    timeout_s    INTEGER NOT NULL DEFAULT 5,
+    failures     INTEGER NOT NULL DEFAULT 2, -- failed checks in a row before it counts as down
+    insecure     INTEGER NOT NULL DEFAULT 0, -- http: accept self-signed certificates
+    critical     INTEGER NOT NULL DEFAULT 1, -- going down turns on the office light and the siren
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    notes        TEXT,
+    status       TEXT NOT NULL DEFAULT 'unknown', -- up, down or unknown
+    status_since TEXT,
+    last_error   TEXT,
+    alerted_at   TEXT,                      -- when it went down (if critical), for the office light
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Each time a system went down or came back up (for the log and uptime figures).
+CREATE TABLE IF NOT EXISTS monitor_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    monitor_id INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    status     TEXT NOT NULL,
+    detail     TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_events_monitor ON monitor_events(monitor_id, created_at);

@@ -257,6 +257,40 @@ def test_pi_script_follows_the_status_and_fails_safe():
     assert seen == [True, True, False, True, False]
 
 
+def test_pi_script_server_down_alarm():
+    """With --server-down-minutes, the light comes on once the server has been gone that long."""
+    pl = load_pi_script()
+    args = pl.parse_args(["--dry-run", "--interval", "0", "--server-down-minutes", "2"])
+    relay, seen, now = pl.PrintRelay(), [], [0.0]
+    down = urllib.error.URLError("down")
+    hub = FakeHub([down, down, down, down, {"light": False}, down])
+
+    def sleep(_):
+        seen.append(relay.is_active)
+        now[0] += 60
+    pl.run(args, hub=hub, relay=relay, cycles=6, sleep=sleep, clock=lambda: now[0])
+    # gone at 0, 60 s, 120 s (on), 180 s (on); back (off); gone again (off: starts over)
+    assert seen == [False, False, True, True, False, False]
+
+
+def test_pi_script_button_silences_server_down_alarm(monkeypatch):
+    pl = load_pi_script()
+    args = pl.parse_args(["--dry-run", "--interval", "0", "--server-down-minutes", "1"])
+    relay, seen, now, buttons = pl.PrintRelay(), [], [0.0], []
+    monkeypatch.setattr(pl, "make_button", lambda a, on_press: buttons.append(on_press))
+    down = urllib.error.URLError("down")
+    hub = FakeHub([down, down, down, down])
+
+    def sleep(_):
+        seen.append(relay.is_active)
+        now[0] += 60
+        if len(seen) == 2:
+            buttons[0]()  # pressed while the alarm is on (it can't tell the server, which is fine)
+    hub.silence = lambda: (_ for _ in ()).throw(urllib.error.URLError("down"))
+    pl.run(args, hub=hub, relay=relay, cycles=4, sleep=sleep, clock=lambda: now[0])
+    assert seen == [False, True, False, False]   # on after a minute; the button keeps it off
+
+
 def test_pi_script_quiet_hours_and_test_mode():
     pl = load_pi_script()
     assert pl.in_quiet_hours("17:30-07:00", datetime(2026, 11, 3, 22, 0))

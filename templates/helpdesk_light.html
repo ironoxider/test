@@ -11,7 +11,7 @@
   <p class="muted">{% if light_connected %}A light is connected (it checked in within the last 30 seconds).
     {% else %}No light is connected right now{% if cfg.board_siren == 'auto' %}, so the board shows the siren instead{% endif %}.{% endif %}</p>
   <p><strong>The light is {{ 'ON' if state.light else 'off' }}</strong>{% if state.light %}:
-    {{ state.reason_text }}{% if state.ticket %}, #{{ state.ticket.id }} {{ state.ticket.subject }}{% endif %}
+    {{ state.reason_text }}{% if state.reason == 'system' %}: {{ state.systems|join(', ') }}{% elif state.ticket %}, #{{ state.ticket.id }} {{ state.ticket.subject }}{% endif %}
     {% if state.alerts > 1 %}(and {{ state.alerts - 1 }} more){% endif %}{% endif %}.</p>
   <div class="actions">
     <form method="post" action="{{ url_for('helpdesk.light_ack') }}">
@@ -31,6 +31,8 @@
       tickets someone sets to High or Urgent</label>
     <label class="checkbox wide"><input type="checkbox" name="light_replies" value="1" {% if cfg.light_replies %}checked{% endif %}>
       Replies from requesters on open tickets</label>
+    <label class="checkbox wide"><input type="checkbox" name="light_monitor" value="1" {% if cfg.light_monitor %}checked{% endif %}>
+      A critical server or system going down (<a href="{{ url_for('systems.index') }}">Help Desk → Systems</a>)</label>
     <label class="checkbox wide"><input type="checkbox" name="light_clear_on_open" value="1" {% if cfg.light_clear_on_open %}checked{% endif %}>
       Turn it off once someone opens the ticket in Device Inventory (otherwise only the button turns it off)</label>
     <label class="wide">Siren animation on the board

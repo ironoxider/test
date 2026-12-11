@@ -28,21 +28,32 @@
       </div>
     </div>
   </header>
+  <div id="server-lost" class="server-lost-banner" role="alert">
+    <strong>Can't reach the help desk server</strong> <span class="lost-since"></span>
+    <span>The board, ticket email and the systems monitor need it. Is it on and on the network?</span>
+  </div>
   {% include "helpdesk_board_live.html" %}
 <script>
 (function () {
   "use strict";
   const LIVE_URL = "{{ url_for('helpdesk.board_live') }}";
   const REFRESH_MS = 10000;
+  const LOST_AFTER = 3;
+  let failures = 0, lostSince = null;
+  const lostEl = document.getElementById("server-lost");
   const statusEl = document.getElementById("board-status");
   const soundBtn = document.getElementById("board-sound");
   let seen = new Set(ids(document.getElementById("live")));
+  let downSeen = new Set(downIds(document.getElementById("live")));
   let sound = false;
   try { sound = localStorage.getItem("board-sound") === "on"; } catch (e) { /* storage blocked */ }
   showSound();
 
   function ids(el) {
     return (el.dataset.unread || "").split(",").filter(Boolean);
+  }
+  function downIds(el) {
+    return (el.dataset.down || "").split(",").filter(Boolean);
   }
   function showSound() {
     soundBtn.textContent = sound ? "Sound on" : "Sound off";
@@ -66,6 +77,22 @@
         osc.start(ctx.currentTime + i * 0.18);
         osc.stop(ctx.currentTime + i * 0.18 + 0.32);
       });
+    } catch (e) { /* no audio */ }
+  }
+  // A system going down: a lower, longer two-tone alarm, three times.
+  function alarm() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      for (let i = 0; i < 6; i++) {
+        const osc = ctx.createOscillator(), gain = ctx.createGain(), at = ctx.currentTime + i * 0.4;
+        osc.type = "square";
+        osc.frequency.value = i % 2 ? 440 : 587;
+        gain.gain.setValueAtTime(0.08, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + 0.38);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(at);
+        osc.stop(at + 0.4);
+      }
     } catch (e) { /* no audio */ }
   }
   // ---- Scrolling columns: a column with more than fits scrolls slowly and loops (a copy of its items
@@ -233,14 +260,30 @@
           card.classList.add("just-arrived");
         });
       });
-      if (arrived.length && sound) chime();
+      const wentDown = downIds(fresh).filter(function (id) { return !downSeen.has(id); });
+      if (wentDown.length && sound) alarm();
+      else if (arrived.length && sound) chime();
       seen = new Set(ids(fresh));
+      downSeen = new Set(downIds(fresh));
+      failures = 0;
+      document.body.classList.remove("server-lost");
       statusEl.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
       statusEl.classList.remove("error-text");
     } catch (e) {
+      failures += 1;
+      if (!lostSince) lostSince = new Date();
       statusEl.textContent = "Can't reach Device Inventory; retrying…";
       statusEl.classList.add("error-text");
+      if (failures >= LOST_AFTER) {
+        // Three misses in a row (about 30 s): the help desk server itself may be down.
+        if (!document.body.classList.contains("server-lost") && sound) alarm();
+        document.body.classList.add("server-lost");
+        lostEl.querySelector(".lost-since").textContent = "since " +
+          lostSince.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+      return;
     }
+    lostSince = null;
   }
   tick();
   showScroll();

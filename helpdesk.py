@@ -807,8 +807,10 @@ def board_data(db):
     queue = db.execute(columns + f" WHERE t.status != 'Closed' AND t.unread = 0 ORDER BY {PRIORITY_RANK},"
                        " t.created_at LIMIT 100").fetchall()
     light = alerts.state(db)
+    import monitor
     return {"counts": counts, "unread": unread, "queue": queue, "mail": mail_state(), "light": light,
-            "siren": alerts.siren_on_board(light), "todo": todoist.board_tasks()}
+            "siren": alerts.siren_on_board(light), "todo": todoist.board_tasks(),
+            "systems": monitor.board_systems(db)}
 
 
 @bp.route("/board")

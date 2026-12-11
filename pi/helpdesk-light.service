@@ -1,5 +1,6 @@
 # Runs the office light script at power-on. Install with the steps in PI_SETUP.md.
 # Change the options on the ExecStart line to match your wiring (see helpdesk_light.py --help).
+# When Device Inventory runs on another computer, add --server-down-minutes 3 to light up if it goes away.
 [Unit]
 Description=Help Desk office light
 After=device-inventory.service

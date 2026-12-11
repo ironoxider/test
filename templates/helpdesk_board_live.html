@@ -1,8 +1,19 @@
 {# The part of the board that refreshes. data-unread lists unread ticket ids so the page can spot new ones. #}
-<div id="live" data-unread="{{ unread|map(attribute='id')|join(',') }}" data-siren="{{ '1' if siren else '' }}">
+{% set down = systems|selectattr('state', 'equalto', 'down')|list %}
+{# data-down lists systems that are down, so the page can sound the alarm when one more goes down. #}
+<div id="live" data-unread="{{ unread|map(attribute='id')|join(',') }}" data-siren="{{ '1' if siren else '' }}"
+     data-down="{{ down|map(attribute='id')|join(',') }}">
+  {% if down %}
+  <div class="board-down" role="alert">
+    <div class="bd-title">{{ down|length }} system{{ 's' if down|length != 1 }} down</div>
+    <div class="bd-list">{% for s in down %}
+      <div class="bd-item"><strong>{{ s.name }}</strong> <span class="bd-for">{{ s.since|lasted }}</span>
+        <span class="bd-why">{{ s.where }}{% if s.error %} · {{ s.error }}{% endif %}</span></div>{% endfor %}</div>
+  </div>
+  {% endif %}
   {% if light.light %}
   <div class="board-alert">
-    <span><strong>Light on:</strong> {{ light.reason_text }}{% if light.ticket %} · #{{ light.ticket.id }} {{ light.ticket.subject }}{% endif %}{% if light.alerts > 1 %} (+{{ light.alerts - 1 }} more){% endif %}</span>
+    <span><strong>Light on:</strong> {{ light.reason_text }}{% if light.reason == 'system' %} · {{ light.systems|join(', ') }}{% elif light.ticket %} · #{{ light.ticket.id }} {{ light.ticket.subject }}{% endif %}{% if light.reason != 'system' and light.alerts > 1 %} (+{{ light.alerts - 1 }} more){% endif %}</span>
     <form method="post" action="{{ url_for('helpdesk.light_ack') }}">
       <input type="hidden" name="next" value="{{ url_for('helpdesk.board') }}">
       <button type="submit">Silence</button></form>
@@ -16,6 +27,16 @@
     <div class="board-count {{ 'hot' if counts.urgent }}"><strong>{{ counts.urgent or 0 }}</strong><span>High / urgent</span></div>
     <div class="board-count"><strong>{{ counts.closed_today or 0 }}</strong><span>Closed today</span></div>
   </section>
+  {% if systems %}
+  <section class="board-systems" aria-label="Systems">
+    {% for s in systems %}
+    <div class="sys sys-{{ s.state }}" title="{{ s.where }}{% if s.error and s.state == 'down' %}: {{ s.error }}{% endif %}{% if s.warning %}: {{ s.warning }}{% endif %}">
+      <span class="sys-dot" aria-hidden="true"></span><span class="sys-name">{{ s.name }}</span>
+      <span class="sys-info">{% if s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
   <div class="board-columns{{ ' with-todo' if todo.enabled }}">
     <section class="board-col">
       <h2>Needs attention <span class="muted">unread tickets and replies</span></h2>
@@ -81,5 +102,6 @@
     {% if mail.connected and mail.mail_enabled %}Email to {{ mail.mailbox }} is checked every {{ mail.mail_interval }} min{% if mail.last_check %}, last {{ mail.last_check|ago }}{% endif %}.
       {% if mail.last_error %}<span class="error-text">Last check failed: {{ mail.last_error }}</span>{% endif %}
     {% else %}Email checking is off.{% endif %}
+    {% if systems %}· {{ systems|selectattr('state', 'equalto', 'up')|list|length }} of {{ systems|rejectattr('state', 'equalto', 'paused')|list|length }} systems up.{% endif %}
   </p>
 </div>

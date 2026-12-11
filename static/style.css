@@ -388,3 +388,60 @@ table.requesters .small-note { display: block; }
 .status-now p { margin: 4px 0; }
 .status-history { list-style: none; padding: 0; }
 .status-history li { padding: 6px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* Systems monitor (Help Desk → Systems, and the board) */
+.warn-text { color: var(--warn); } .ok-text { color: var(--ok); } .nowrap { white-space: nowrap; }
+form.inline { display: inline; margin: 0; }
+button.link.plain { color: var(--accent); text-decoration: none; font-size: 1.1em; padding: 0 2px; cursor: pointer; }
+.sys-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
+.sys-up .sys-dot { background: #2e9d55; }
+.sys-down .sys-dot { background: #e53945; box-shadow: 0 0 0 3px rgba(229, 57, 69, 0.3); }
+.sys-warn .sys-dot, .sys-checking .sys-dot { background: #f0a020; }
+.sys-paused .sys-dot { background: transparent; border: 2px solid var(--muted); }
+table.systems td.num, table.systems th.num { text-align: right; white-space: nowrap; }
+table.systems tr.sys-down td { background: color-mix(in srgb, #e53945 10%, var(--panel)); }
+table.systems tr.sys-paused { opacity: 0.6; }
+.sys-notes { display: block; }
+table.systems .row-actions { display: table-cell; white-space: nowrap; }
+table.systems .row-actions > * { margin-right: 8px; }
+.system-form .hint, .system-form .kind-tcp, .system-form .kind-http, .system-form .kind-dns, .system-form .kind-ping { display: none; }
+.system-form[data-kind="ping"] .kind-ping, .system-form[data-kind="tcp"] .kind-tcp,
+.system-form[data-kind="http"] .kind-http, .system-form[data-kind="dns"] .kind-dns { display: grid; }
+.system-form p.hint.kind-ping, .system-form p.hint.kind-tcp, .system-form p.hint.kind-http, .system-form p.hint.kind-dns { display: none; }
+.system-form[data-kind="ping"] p.hint.kind-ping, .system-form[data-kind="tcp"] p.hint.kind-tcp,
+.system-form[data-kind="http"] p.hint.kind-http, .system-form[data-kind="dns"] p.hint.kind-dns { display: block; }
+.system-form label.checkbox.kind-http { display: none; }
+.system-form[data-kind="http"] label.checkbox.kind-http { display: flex; }
+.system-form label span.kind-http, .system-form label span.kind-dns { display: none; }
+.system-form[data-kind="http"] label span.kind-http, .system-form[data-kind="dns"] label span.kind-dns { display: inline; }
+
+.board-systems { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.board-systems .sys { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--border); font-size: 1.05em; max-width: 100%; }
+.board-systems .sys-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-systems .sys-info { color: var(--muted); font-size: 0.9em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.board-systems .sys-down { background: #c62828; border-color: #c62828; color: #fff; font-size: 1.2em;
+  animation: sys-blink 1s steps(2, start) infinite; }
+.board-systems .sys-down .sys-info { color: #fff; font-weight: 700; }
+.board-systems .sys-down .sys-dot { background: #fff; box-shadow: none; }
+.board-systems .sys-warn, .board-systems .sys-checking { border-color: var(--warn); }
+.board-systems .sys-warn .sys-info, .board-systems .sys-checking .sys-info { color: var(--warn); }
+.board-systems .sys-paused { opacity: 0.55; }
+@keyframes sys-blink { 50% { background: #8e1b1b; border-color: #8e1b1b; } }
+.board-down { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; margin: 12px 0 0; padding: 14px 18px;
+  border-radius: 10px; background: #c62828; color: #fff; position: relative; z-index: 52; }
+.bd-title { font-size: 2em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
+.bd-title::before { content: "⚠ "; }
+.bd-list { display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: 1.25em; }
+.bd-item strong { font-size: 1.15em; }
+.bd-for { font-weight: 700; background: rgba(0, 0, 0, 0.25); border-radius: 6px; padding: 0 6px; margin-left: 4px; }
+.bd-why { display: block; font-size: 0.8em; opacity: 0.9; }
+@media (prefers-reduced-motion: reduce) { .board-systems .sys-down { animation: none; } }
+
+/* The board can't reach the server (it may be the server that's down). */
+.server-lost-banner { display: none; }
+body.server-lost .server-lost-banner { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline;
+  position: fixed; left: 24px; right: 24px; top: 24px; z-index: 60; padding: 18px 22px; border-radius: 12px;
+  background: #c62828; color: #fff; font-size: 1.3em; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+body.server-lost .server-lost-banner strong { font-size: 1.5em; }
+body.server-lost #live { opacity: 0.35; }

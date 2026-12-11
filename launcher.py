@@ -197,6 +197,8 @@ def main():
 
     import mailsync
     mailsync.start_background(app)  # help desk email, if it's set up and turned on
+    import monitor
+    monitor.start_background(app)  # the systems on Help Desk → Systems
     with app.app_context():
         mail = mailsync.config()
         if mail["mail_enabled"] and mailsync.connected():

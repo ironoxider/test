@@ -3,7 +3,8 @@
 A ticket "alerts" when something happens that the team chose to be told about: a new ticket
 by email, a requester's reply, or a ticket becoming High or Urgent. The light is on while any
 open ticket has an alert newer than the last time someone pressed the button (Silence);
-opening the ticket in Device Inventory can also clear its alert.
+opening the ticket in Device Inventory can also clear its alert. A critical system on Help Desk →
+Systems going down (monitor.py) turns it on too, until the button is pressed or the system is back.
 
 The Pi reads /helpdesk/light/status and posts to /helpdesk/light/ack. From another computer,
 those two need the light key (when "Allow phones and other computers" is off).
@@ -18,6 +19,8 @@ from flask import current_app
 import app_settings
 
 DEFAULTS = {"light_new": True, "light_replies": False, "light_urgent": True, "light_clear_on_open": True,
+            # A critical system on Help Desk → Systems going down (monitor.py).
+            "light_monitor": True,
             # The siren animation on the board: "auto" (only when no light is connected), "always", "never".
             "board_siren": "auto"}
 SIREN_MODES = ("auto", "always", "never")
@@ -25,7 +28,7 @@ SIREN_MODES = ("auto", "always", "never")
 _light_seen = {"at": 0.0}
 LIGHT_CONNECTED_SECONDS = 30
 REASONS = {"new": "New ticket", "reply": "Requester replied", "urgent": "High or urgent ticket",
-           "raised": "Set to high or urgent", "test": "Test"}
+           "raised": "Set to high or urgent", "test": "Test", "system": "System down"}
 
 
 def _now():
@@ -115,14 +118,22 @@ def state(db):
         "SELECT SUM(unread = 1) AS unread, SUM(status = 'New') AS new,"
         " SUM(status != 'Closed' AND priority IN ('High', 'Urgent')) AS urgent FROM tickets").fetchone()
     testing = bool(cfg["test_until"] and cfg["test_until"] > _now())
+    import monitor
+    systems = monitor.alert_rows(db, cfg["ack_at"]) if cfg["light_monitor"] else []
+    down = db.execute("SELECT name FROM monitors WHERE status = 'down' AND enabled = 1"
+                      " ORDER BY sort_order, name COLLATE NOCASE").fetchall()
     latest = rows[0] if rows else None
     reason = "test" if testing and not latest else (latest["alert_reason"] if latest else None)
+    if systems:
+        reason = "system"  # a server down matters more than a ticket
     return {
-        "light": bool(rows) or testing,
+        "light": bool(rows) or bool(systems) or testing,
         "reason": reason,
         "reason_text": REASONS.get(reason) if reason else None,
         "alerts": len(rows),
         "ticket": {"id": latest["id"], "subject": latest["subject"], "priority": latest["priority"]} if latest else None,
         "unread": counts["unread"] or 0, "new": counts["new"] or 0, "urgent_open": counts["urgent"] or 0,
         "silenced_at": cfg["ack_at"],
+        # Systems down that turn the light on (not silenced), and every system that's down right now.
+        "systems": [r["name"] for r in systems], "systems_down": [r["name"] for r in down],
     }

@@ -4,7 +4,12 @@
 A relay on --relay-pin switches the light; a push button on --button-pin silences it.
 Every few seconds this asks Device Inventory (/helpdesk/light/status) whether the light should
 be on: it is while an open ticket has an alert nobody has silenced (see Help Desk → Office
-light). Pressing the button posts to /helpdesk/light/ack and turns the light off at once.
+light), or while a critical server on Help Desk → Systems is down. Pressing the button posts to
+/helpdesk/light/ack and turns the light off at once.
+
+If Device Inventory itself can't be reached, the light stays off, unless --server-down-minutes is
+set: then it comes on once the server has been unreachable that long (the button silences it until
+the server answers again). Useful when Device Inventory runs on another computer.
 
 Pins use BCM numbering (GPIO17 is physical pin 11, GPIO27 is pin 13). Many relay boards
 switch on when their input is LOW; use --relay-active-low for those.
@@ -14,6 +19,7 @@ Examples:
   python3 helpdesk_light.py --test             # click the relay on for 3 seconds, then exit
   python3 helpdesk_light.py --url http://10.0.0.5:5000 --key KEY   # server on another computer
   python3 helpdesk_light.py --quiet-hours 17:30-07:00             # never on overnight
+  python3 helpdesk_light.py --server-down-minutes 3  # light on if the server is gone for 3 minutes
   python3 helpdesk_light.py --dry-run          # no GPIO: print what the light would do
 """
 
@@ -43,6 +49,8 @@ def parse_args(argv=None):
     p.add_argument("--interval", type=float, default=float(env("INTERVAL", "3")), help="seconds between checks")
     p.add_argument("--quiet-hours", default=env("QUIET_HOURS", ""),
                    help='keep the light off during these hours, e.g. "17:30-07:00"')
+    p.add_argument("--server-down-minutes", type=float, default=float(env("SERVER_DOWN_MINUTES", "0")),
+                   help="turn the light on when Device Inventory can't be reached for this long (0 = never)")
     p.add_argument("--test", action="store_true", help="turn the relay on for 3 seconds, then exit")
     p.add_argument("--dry-run", action="store_true", help="don't use GPIO; print what would happen")
     return p.parse_args(argv)
@@ -118,7 +126,7 @@ def make_button(args, on_press):
 _KEEP = {}
 
 
-def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep):
+def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep, clock=time.monotonic):
     hub = hub or Hub(args.url, args.key)
     relay = relay or make_relay(args)
     if args.test:
@@ -128,6 +136,8 @@ def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep):
         return 0
     lock = threading.Lock()
     trouble = {"shown": False}
+    # Since when Device Inventory hasn't answered; whether the button silenced the "server down" light.
+    lost = {"since": None, "silenced": False, "lit": False}
 
     def set_light(want):
         with lock:
@@ -138,6 +148,8 @@ def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep):
 
     def pressed():
         set_light(False)  # off immediately, even if the server is slow
+        if lost["since"] is not None:
+            lost["silenced"] = True
         try:
             hub.silence()
             print("Button: silenced.", flush=True)
@@ -155,6 +167,7 @@ def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep):
             if trouble["shown"]:
                 print("Connected to Device Inventory again.", flush=True)
                 trouble["shown"] = False
+            lost.update(since=None, silenced=False, lit=False)
             want = bool(state.get("light")) and not in_quiet_hours(args.quiet_hours)
             if want and not relay.is_active:
                 ticket = state.get("ticket") or {}
@@ -168,10 +181,20 @@ def run(args, hub=None, relay=None, cycles=None, sleep=time.sleep):
                 print(f"Device Inventory answered {e.code}{hint}; light off until it works.", flush=True)
                 trouble["shown"] = True
         except (urllib.error.URLError, OSError, ValueError) as e:
-            set_light(False)  # never leave the light stuck on
+            if lost["since"] is None:
+                lost["since"] = clock()
+            alarm = (args.server_down_minutes > 0 and not lost["silenced"]
+                     and clock() - lost["since"] >= args.server_down_minutes * 60
+                     and not in_quiet_hours(args.quiet_hours))
+            set_light(alarm)  # otherwise off: never leave the light stuck on
             if not trouble["shown"]:
-                print(f"Can't reach Device Inventory at {hub.url} ({e}); light off, retrying.", flush=True)
+                print(f"Can't reach Device Inventory at {hub.url} ({e}); "
+                      + (f"light on if it's still gone in {args.server_down_minutes:g} min." if args.server_down_minutes
+                         else "light off, retrying."), flush=True)
                 trouble["shown"] = True
+            if alarm and not lost["lit"]:
+                print(f"Light on: Device Inventory unreachable for {args.server_down_minutes:g} min.", flush=True)
+            lost["lit"] = alarm
         sleep(args.interval)
     return 0
 
