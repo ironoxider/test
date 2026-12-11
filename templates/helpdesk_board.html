@@ -129,20 +129,25 @@
   }
   function setupScrollers(root, saved) {
     scrollers = [];
-    root.querySelectorAll(".col-scroll").forEach(function (box) {
-      const track = box.querySelector(".col-track");
+    root.querySelectorAll(".col-scroll, .sys-scroll").forEach(function (box) {
+      // Columns scroll up; the systems row (data-axis="x") scrolls sideways.
+      const sideways = box.dataset.axis === "x";
+      const track = box.querySelector(".col-track, .sys-track");
       track.querySelectorAll(".clone, .clone-gap").forEach(function (el) { el.remove(); });
       track.style.transform = "";
       box.classList.remove("moving");
       box.scrollTop = 0;
-      const height = track.offsetHeight;
-      // Only on a big screen (the boxes have a fixed height there), and only if it doesn't fit.
-      if (mode === "off" || getComputedStyle(box).overflowY !== "hidden" || height <= box.clientHeight + 2) return;
+      const size = sideways ? track.scrollWidth : track.offsetHeight;
+      const room = sideways ? box.clientWidth : box.clientHeight;
+      const overflow = sideways ? getComputedStyle(box).overflowX : getComputedStyle(box).overflowY;
+      // Only on a big screen (the boxes have a fixed size there), and only if it doesn't fit.
+      if (mode === "off" || overflow !== "hidden" || size <= room + 2) return;
       const gap = document.createElement("div");
       gap.className = "clone-gap";
       gap.setAttribute("aria-hidden", "true");
       track.appendChild(gap);
-      const loop = gap.offsetTop + gap.offsetHeight - track.firstElementChild.offsetTop;
+      const loop = sideways ? gap.offsetLeft + gap.offsetWidth - track.firstElementChild.offsetLeft
+                            : gap.offsetTop + gap.offsetHeight - track.firstElementChild.offsetTop;
       Array.from(track.children).forEach(function (el) {
         if (el === gap || el.classList.contains("clone")) return;
         const copy = el.cloneNode(true);
@@ -152,7 +157,7 @@
         track.appendChild(copy);
       });
       const before = (saved || {})[box.dataset.col];
-      const sc = { key: box.dataset.col, box: box, track: track, loop: loop, hover: false,
+      const sc = { key: box.dataset.col, box: box, track: track, loop: loop, hover: false, sideways: sideways,
                    offset: before ? before.offset % loop : 0,
                    pausedUntil: before ? before.pausedUntil : performance.now() + PAUSE_TOP_MS };
       box.classList.add("moving");
@@ -161,9 +166,13 @@
       box.addEventListener("pointerdown", function (e) {
         if (e.pointerType !== "mouse") sc.pausedUntil = performance.now() + PAUSE_TOUCH_MS;
       });
-      track.style.transform = "translate3d(0," + (-sc.offset) + "px,0)";
+      place(sc);
       scrollers.push(sc);
     });
+  }
+  function place(sc) {
+    sc.track.style.transform = sc.sideways ? "translate3d(" + (-sc.offset) + "px,0,0)"
+                                           : "translate3d(0," + (-sc.offset) + "px,0)";
   }
   let last = performance.now();
   function frame(now) {
@@ -177,7 +186,7 @@
         sc.offset -= sc.loop;
         sc.pausedUntil = now + PAUSE_TOP_MS;
       }
-      sc.track.style.transform = "translate3d(0," + (-sc.offset) + "px,0)";
+      place(sc);
     });
     requestAnimationFrame(frame);
   }

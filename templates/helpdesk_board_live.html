@@ -28,13 +28,17 @@
     <div class="board-count"><strong>{{ counts.closed_today or 0 }}</strong><span>Closed today</span></div>
   </section>
   {% if systems %}
-  <section class="board-systems" aria-label="Systems">
-    {% for s in systems %}
+  {# Down systems stay put at the left; the rest scroll sideways when they don't all fit (the script moves .sys-track). #}
+  {% macro sys_tile(s) %}
     <div class="sys sys-{{ s.state }}" title="{{ s.where }}{% if s.error and s.state == 'down' %}: {{ s.error }}{% endif %}{% if s.warning %}: {{ s.warning }}{% endif %}">
       <span class="sys-dot" aria-hidden="true"></span><span class="sys-name">{{ s.name }}</span>
       <span class="sys-info">{% if s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
     </div>
-    {% endfor %}
+  {% endmacro %}
+  {% set others = systems|rejectattr('state', 'equalto', 'down')|list %}
+  <section class="board-systems" aria-label="Systems">
+    {% if down %}<div class="sys-pinned">{% for s in down %}{{ sys_tile(s) }}{% endfor %}</div>{% endif %}
+    {% if others %}<div class="sys-scroll" data-col="systems" data-axis="x"><div class="sys-track">{% for s in others %}{{ sys_tile(s) }}{% endfor %}</div></div>{% endif %}
   </section>
   {% endif %}
   <div class="board-columns{{ ' with-todo' if todo.enabled }}">

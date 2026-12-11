@@ -415,7 +415,19 @@ table.systems .row-actions > * { margin-right: 8px; }
 .system-form label span.kind-http, .system-form label span.kind-dns { display: none; }
 .system-form[data-kind="http"] label span.kind-http, .system-form[data-kind="dns"] label span.kind-dns { display: inline; }
 
-.board-systems { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.board-systems { display: flex; gap: 8px; margin: 0 0 14px; align-items: stretch; }
+.sys-pinned { display: flex; flex-wrap: wrap; gap: 8px; flex: none; max-width: 70%; }
+.sys-scroll { flex: 1; min-width: 0; overflow-x: auto; }
+.sys-track { display: flex; gap: 8px; width: max-content; }
+.sys-track .clone-gap { width: 24px; flex: none; border-left: 2px dashed var(--border); }
+.board-systems .sys { flex: none; }
+@media (min-width: 901px) {
+  .sys-scroll { overflow: hidden; }
+  .sys-scroll.moving { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 28px), transparent); }
+  .sys-scroll.moving .sys-track { will-change: transform; }
+  body.scroll-off .sys-scroll { overflow-x: auto; }
+}
 .board-systems .sys { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 8px;
   background: var(--panel); border: 1px solid var(--border); font-size: 1.05em; max-width: 100%; }
 .board-systems .sys-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
