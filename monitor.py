@@ -283,6 +283,7 @@ def record(db, m, result, want_cert=False):
     """Keep a check's result; returns (row, "down"/"up", detail) when the system changed state."""
     live = live_results().setdefault(m["id"], {"fails": 0})
     live.update(checked_at=time.time(), ok=result["ok"], ms=result["ms"], error=result["error"])
+    count_hourly(db, m["id"], live, result)
     if want_cert and result["ok"]:
         live["cert_checked"] = time.time()
         live["cert_days"] = result.get("cert_days")
@@ -309,6 +310,33 @@ def record(db, m, result, want_cert=False):
     db.execute("INSERT INTO monitor_events (monitor_id, status, detail) VALUES (?, ?, ?)", (m["id"], new, detail))
     print(f"Systems monitor: {m['name']} is {new.upper()}" + (f" ({detail})" if detail else ""), flush=True)
     return m, new, detail
+
+
+def count_hourly(db, monitor_id, live, result):
+    """Add a check to this hour's totals; write the previous hour's when a new hour starts."""
+    hour = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:00:00")
+    acc = live.get("hourly")
+    if acc and acc["hour"] != hour:
+        save_hourly(db, monitor_id, acc)
+        acc = None
+    if acc is None:
+        acc = live["hourly"] = {"hour": hour, "checks": 0, "fails": 0, "ms_total": 0.0, "ms_count": 0, "ms_max": None}
+    acc["checks"] += 1
+    if not result["ok"]:
+        acc["fails"] += 1
+    elif result["ms"] is not None:
+        acc["ms_total"] += result["ms"]
+        acc["ms_count"] += 1
+        acc["ms_max"] = max(acc["ms_max"] or 0, result["ms"])
+
+
+def save_hourly(db, monitor_id, acc):
+    db.execute("INSERT INTO monitor_hourly (monitor_id, hour, checks, fails, ms_total, ms_count, ms_max)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (monitor_id, hour) DO UPDATE SET"
+               " checks = checks + excluded.checks, fails = fails + excluded.fails,"
+               " ms_total = ms_total + excluded.ms_total, ms_count = ms_count + excluded.ms_count,"
+               " ms_max = MAX(COALESCE(ms_max, 0), COALESCE(excluded.ms_max, 0))",
+               (monitor_id, acc["hour"], acc["checks"], acc["fails"], acc["ms_total"], acc["ms_count"], acc["ms_max"]))
 
 
 def duration_text(seconds):
@@ -432,6 +460,7 @@ def uptime(db, monitor_id, hours, created_at=None):
 
 def prune_events(db):
     db.execute("DELETE FROM monitor_events WHERE created_at < datetime('now', ?)", (f"-{KEEP_EVENTS_DAYS} days",))
+    db.execute("DELETE FROM monitor_hourly WHERE hour < datetime('now', ?)", (f"-{KEEP_EVENTS_DAYS} days",))
     db.commit()
 
 
@@ -520,6 +549,59 @@ def index():
     return render_template("systems.html", systems=systems, events=events, cfg=config(), KINDS=KINDS,
                            light_monitor=alerts.config()["light_monitor"],
                            can_edit=core.is_this_computer(request.remote_addr), now=time.time())
+
+
+@bp.route("/<int:monitor_id>")
+def detail(monitor_id):
+    """One system's history: uptime over time, outages, when they happen, and response times."""
+    import systemhistory as h
+    db = core.get_db()
+    m = db.execute("SELECT * FROM monitors WHERE id = ?", (monitor_id,)).fetchone()
+    if m is None:
+        abort(404)
+    now = datetime.now(timezone.utc)
+    created = _parse(m["created_at"]) or now
+    found = h.outages(db, monitor_id, now)
+    live = live_results().get(monitor_id, {})
+    system = next((s for s in board_systems(db) if s["id"] == monitor_id), None)
+
+    days = h.daily(found, created, now)
+    day_tips = [(f"{d['day']:%a %b} {d['day'].day}: " + ("not watched yet" if d["uptime"] is None else
+                 "up all day" if d["outages"] == 0 else
+                 f"{'%g' % d['uptime']}% up, {d['outages']} outage{'s' if d['outages'] != 1 else ''}, "
+                 f"{h.duration(d['down'])} down")) for d in days]
+    months = h.monthly(found, now)
+    month_chart = h.bar_chart([round(x["down"] / 3600, 2) for x in months],
+                              [f"{x['month']:%b}" for x in months],
+                              [f"{x['month']:%B %Y}: {x['outages']} outage{'s' if x['outages'] != 1 else ''}, "
+                               f"{h.duration(x['down'])} down" for x in months], width=600, height=190)
+    hours = h.by_hour(found)
+    hour_names = [f"{(i % 12) or 12} {'am' if i < 12 else 'pm'}" for i in range(24)]
+    hour_chart = h.bar_chart(hours, [hour_names[i] if i % 3 == 0 else "" for i in range(24)],
+                             [f"{hour_names[i]}–{hour_names[(i + 1) % 24]}: {n} outage{'s' if n != 1 else ''} started"
+                              for i, n in enumerate(hours)], width=600, height=190)
+    resp = h.response_hours(db, monitor_id, live, now)
+    week_start = resp[0]["at"]
+    bands = []
+    for o in found:
+        a = ((max(o["start"], week_start) - week_start).total_seconds() / 3600)
+        b = (((o["end"] or now) - week_start).total_seconds() / 3600)
+        if b > 0 and a < len(resp):
+            bands.append((max(a, 0), min(b, len(resp) - 1)))
+    resp_chart = h.line_chart(
+        [r["avg"] for r in resp],
+        [(lambda t: f"{t:%a} {(t.hour % 12) or 12} {'am' if t.hour < 12 else 'pm'}")(r["at"].astimezone()) + (
+            f": {r['avg']:.0f} ms average, slowest {r['max']:.0f} ms" if r["avg"] is not None else
+            (": no answer" if r["checks"] else ": not checked")) + (f" ({r['fails']} failed checks)" if r["fails"] else "")
+         for r in resp], bands, width=1240, height=240)
+    day_marks = [{"x": resp_chart["left"] + i * (resp_chart["right"] - resp_chart["left"]) / max(len(resp) - 1, 1),
+                  "label": f"{r['at'].astimezone():%a}"} for i, r in enumerate(resp) if r["at"].astimezone().hour == 0]
+    return render_template(
+        "system_detail.html", m=m, system=system, KINDS=KINDS, summary=h.summary(found, created, now),
+        days=list(zip(days, day_tips)), month_chart=month_chart, months=months, hour_chart=hour_chart, hours=hours,
+        hour_names=hour_names, resp_chart=resp_chart, day_marks=day_marks, resp=resp,
+        outage_log=list(reversed(found))[:200], duration=h.duration, has_response=any(r["avg"] for r in resp),
+        can_edit=core.is_this_computer(request.remote_addr))
 
 
 @bp.route("/status.json")

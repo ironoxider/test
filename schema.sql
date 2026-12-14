@@ -163,3 +163,16 @@ CREATE TABLE IF NOT EXISTS monitor_events (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_monitor_events_monitor ON monitor_events(monitor_id, created_at);
+
+-- Each system's checks summed up by the hour (for the response-time chart): one row per hour, written
+-- when the hour is over, so the disk isn't written to on every check.
+CREATE TABLE IF NOT EXISTS monitor_hourly (
+    monitor_id INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    hour       TEXT NOT NULL,              -- UTC, 'YYYY-MM-DD HH:00:00'
+    checks     INTEGER NOT NULL DEFAULT 0,
+    fails      INTEGER NOT NULL DEFAULT 0,
+    ms_total   REAL NOT NULL DEFAULT 0,    -- of the successful checks
+    ms_count   INTEGER NOT NULL DEFAULT 0,
+    ms_max     REAL,
+    PRIMARY KEY (monitor_id, hour)
+);

@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}{{ m.name }} · Systems{% endblock %}
+{% macro bars(c, label, cls, unit) -%}
+<svg class="viz-chart" style="--w: {{ c.width }}px" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="{{ label }}">
+  {% for g in c.grid %}<line class="viz-grid{{ ' viz-base' if loop.first }}" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"/>
+  <text class="viz-axis" x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ '%g'|format(g.value) }}{{ unit if not loop.first }}</text>{% endfor %}
+  {% for b in c.bars %}{% if b.h %}<rect class="{{ cls }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="{{ [4, b.w / 2]|min }}"/>{% endif %}{% endfor %}
+  {% for t in c.ticks %}<text class="viz-axis" x="{{ t.x }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ t.label }}</text>{% endfor %}
+  {% for b in c.bars %}<rect class="viz-hit" x="{{ b.hit_x }}" y="{{ c.top }}" width="{{ b.hit_w }}" height="{{ c.base - c.top }}" data-tip="{{ b.tip }}" tabindex="0"/>{% endfor %}
+</svg>
+{%- endmacro %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('systems.index') }}">← Systems</a></p>
+<div class="heading">
+  <h1>{{ m.name }} <small>{{ KINDS[m.kind] }} · <span class="mono">{{ system.where if system else m.target }}</span></small></h1>
+  {% if can_edit %}<div class="actions"><a class="button secondary" href="{{ url_for('systems.edit', monitor_id=m.id) }}">Edit</a></div>{% endif %}
+</div>
+
+<section class="sys-now {{ system.state if system else 'unknown' }}">
+  {% if not m.enabled %}<strong>Paused</strong> (not being checked).
+  {% elif system and system.state == 'down' %}<span class="sys-badge down">● Down</span> for {{ system.since|lasted }}{% if system.error %} · {{ system.error }}{% endif %}
+  {% elif system and system.state == 'up' %}<span class="sys-badge up">● Up</span>{% if system.since %} for {{ system.since|lasted }}{% endif %}{% if system.ms is not none %} · answered in {{ system.ms|round|int }} ms{% endif %}
+  {% else %}<span class="sys-badge">● Not checked yet</span>{% endif %}
+</section>
+
+<section class="sys-tiles">
+  {% for s in summary %}
+  <div class="sys-tile">
+    <span class="muted">Last {{ s.label }}</span>
+    {% if s.uptime is none %}<strong>–</strong><span class="muted small-note">not watched yet</span>
+    {% else %}<strong>{{ '%g'|format(s.uptime) }}%</strong>
+      <span class="small-note">{% if s.outages %}{{ s.outages }} outage{{ 's' if s.outages != 1 }} · {{ duration(s.down) }} down{% else %}no outages{% endif %}</span>
+      {% if s.outages %}<span class="muted small-note">longest {{ duration(s.longest) }}</span>{% endif %}
+      {% if s.partial %}<span class="muted small-note">since it was added</span>{% endif %}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<h2>Last 90 days</h2>
+<div class="sys-strip" role="list" aria-label="Uptime each day for the last 90 days">
+  {% for d, tip in days %}
+  <span role="listitem" tabindex="0" data-tip="{{ tip }}" aria-label="{{ tip }}"
+    class="{{ 'none' if d.uptime is none else 'ok' if not d.outages else 'some' if d.uptime >= 99 else 'bad' }}"></span>
+  {% endfor %}
+</div>
+<div class="sys-strip-axis muted small-note"><span>90 days ago</span><span>Today</span></div>
+<p class="viz-legend small-note">
+  <span><i class="ok"></i> No outages</span><span><i class="some"></i> Down less than 1% of the day (under 15 min)</span>
+  <span><i class="bad"></i> Down more than that</span><span><i class="none"></i> Not watched yet</span></p>
+<details class="chart-table"><summary>Show as a table</summary>
+  <div class="table-wrap"><table><thead><tr><th>Day</th><th>Uptime</th><th>Outages</th><th>Down</th></tr></thead><tbody>
+  {% for d, tip in days|reverse %}{% if d.uptime is not none %}
+  <tr><td>{{ d.day.strftime('%a %b %d') }}</td><td>{{ '%g'|format(d.uptime) }}%</td><td>{{ d.outages }}</td><td>{{ duration(d.down) if d.down else '–' }}</td></tr>
+  {% endif %}{% endfor %}</tbody></table></div></details>
+
+<div class="sys-charts">
+  <section>
+    <h2>Downtime by month <span class="muted">hours down, last 12 months</span></h2>
+    {{ bars(month_chart, "Hours down each month", "viz-bar-critical", " hr") }}
+    <details class="chart-table"><summary>Show as a table</summary>
+      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Outages</th><th>Down</th></tr></thead><tbody>
+      {% for x in months|reverse %}<tr><td>{{ x.month.strftime('%B %Y') }}</td><td>{{ x.outages }}</td><td>{{ duration(x.down) if x.down else '–' }}</td></tr>{% endfor %}
+      </tbody></table></div></details>
+  </section>
+  <section>
+    <h2>When outages start <span class="muted">by time of day, all on record</span></h2>
+    {{ bars(hour_chart, "Outages by the hour they started", "viz-bar", "") }}
+    <details class="chart-table"><summary>Show as a table</summary>
+      <div class="table-wrap"><table><thead><tr><th>Hour</th><th>Outages started</th></tr></thead><tbody>
+      {% for n in hours %}{% if n %}<tr><td>{{ hour_names[loop.index0] }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}
+      </tbody></table></div></details>
+  </section>
+</div>
+
+<h2>Response time <span class="muted">average each hour, last 7 days</span></h2>
+{% if has_response %}
+{% set c = resp_chart %}
+<div class="viz-line-wrap">
+<svg class="viz-chart viz-line-chart" style="--w: {{ c.width }}px" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Average response time each hour for the last 7 days">
+  {% for b in c.bands %}<rect class="viz-band" x="{{ b.x }}" y="{{ c.top }}" width="{{ b.w }}" height="{{ c.base - c.top }}"/>{% endfor %}
+  {% for g in c.grid %}<line class="viz-grid{{ ' viz-base' if loop.first }}" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}"/>
+  <text class="viz-axis" x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end">{{ '%g'|format(g.value) }}{{ ' ms' if not loop.first }}</text>{% endfor %}
+  {% for d in day_marks %}<text class="viz-axis" x="{{ d.x }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ d.label }}</text>{% endfor %}
+  {% for l in c.lines %}<path class="viz-line" d="{{ l }}"/>{% endfor %}
+  {% for d in c.dots %}<circle class="viz-dot" cx="{{ d.x }}" cy="{{ d.y }}" r="3"/>{% endfor %}
+  <line class="viz-cross" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.base }}" style="display: none"/>
+  {% for h in c.hits %}<rect class="viz-hit" x="{{ h.x }}" y="{{ c.top }}" width="{{ h.w }}" height="{{ c.base - c.top }}" data-tip="{{ h.tip }}" data-cx="{{ h.cx }}"/>{% endfor %}
+</svg>
+</div>
+<p class="viz-legend small-note"><span><i class="line"></i> Average response time</span>{% if c.bands %}<span><i class="band"></i> Down</span>{% endif %}</p>
+<details class="chart-table"><summary>Show as a table</summary>
+  <div class="table-wrap"><table><thead><tr><th>Hour</th><th>Average</th><th>Slowest</th><th>Failed checks</th></tr></thead><tbody>
+  {% for r in resp|reverse %}{% if r.checks %}<tr><td>{{ r.at|localtime }}</td><td>{{ '%.0f ms'|format(r.avg) if r.avg is not none else '–' }}</td>
+    <td>{{ '%.0f ms'|format(r.max) if r.max is not none else '–' }}</td><td>{{ r.fails or '' }}</td></tr>{% endif %}{% endfor %}
+  </tbody></table></div></details>
+{% else %}
+<p class="muted">Response times are kept from version 2.12 on, by the hour; the chart fills in as the hours go by.</p>
+{% endif %}
+
+<h2>Outages</h2>
+{% if outage_log %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Went down</th><th>Came back</th><th>Lasted</th><th>Why</th></tr></thead>
+  <tbody>{% for o in outage_log[:15] %}
+  <tr><td class="nowrap">{{ o.start.strftime('%Y-%m-%d %H:%M:%S')|localtime }}</td>
+    <td class="nowrap">{% if o.end %}{{ o.end.strftime('%Y-%m-%d %H:%M:%S')|localtime }}{% else %}<strong class="error-text">Still down</strong>{% endif %}</td>
+    <td>{{ duration(o.seconds) }}</td><td class="small-note">{{ o.error or '' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% if outage_log|length > 15 %}
+<details class="chart-table"><summary>Show all {{ outage_log|length }} outages{% if outage_log|length == 200 %} (the latest 200){% endif %}</summary>
+  <div class="table-wrap"><table>
+  <thead><tr><th>Went down</th><th>Came back</th><th>Lasted</th><th>Why</th></tr></thead>
+  <tbody>{% for o in outage_log[15:] %}
+  <tr><td class="nowrap">{{ o.start.strftime('%Y-%m-%d %H:%M:%S')|localtime }}</td>
+    <td class="nowrap">{{ o.end.strftime('%Y-%m-%d %H:%M:%S')|localtime if o.end else '' }}</td>
+    <td>{{ duration(o.seconds) }}</td><td class="small-note">{{ o.error or '' }}</td></tr>{% endfor %}
+  </tbody></table></div></details>
+{% endif %}
+{% else %}<p class="muted">No outages on record. 🎉</p>{% endif %}
+{% if m.notes %}<h2>Notes</h2><p class="message-body">{{ m.notes }}</p>{% endif %}
+
+<div class="viz-tip" id="viz-tip" role="status" hidden></div>
+<script>
+// Hover (or focus) a bar, a day or an hour: show its details; on the line chart, a crosshair too.
+(function () {
+  const tip = document.getElementById("viz-tip");
+  function show(el, x, y) {
+    tip.textContent = el.dataset.tip;
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.min(window.innerWidth - r.width - 8, Math.max(8, x - r.width / 2)) + "px";
+    tip.style.top = Math.max(8, y - r.height - 12) + "px";
+    const svg = el.ownerSVGElement, cross = svg && svg.querySelector(".viz-cross");
+    if (cross && el.dataset.cx) { cross.setAttribute("x1", el.dataset.cx); cross.setAttribute("x2", el.dataset.cx); cross.style.display = ""; }
+  }
+  function hide(el) {
+    tip.hidden = true;
+    const cross = el && el.ownerSVGElement && el.ownerSVGElement.querySelector(".viz-cross");
+    if (cross) cross.style.display = "none";
+  }
+  document.querySelectorAll("[data-tip]").forEach(function (el) {
+    el.addEventListener("mousemove", function (e) { show(el, e.clientX, e.clientY); });
+    el.addEventListener("mouseleave", function () { hide(el); });
+    el.addEventListener("focus", function () { const r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.top); });
+    el.addEventListener("blur", function () { hide(el); });
+  });
+})();
+</script>
+{% endblock %}

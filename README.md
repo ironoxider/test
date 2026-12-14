@@ -53,6 +53,11 @@ server to set up.
   a system during maintenance, and `/helpdesk/systems/status.json` for other screens. The board says so loudly
   if it can't reach Device Inventory itself, and the Pi's light can come on for that too
   (`--server-down-minutes`). Adding and changing systems works on the computer running Device Inventory.
+  - **Click a system** for its history: uptime for the last 24 hours, 7, 30 and 90 days and 12 months (outages,
+    time down, longest), a 90-day strip with one bar per day, downtime by month, the time of day outages tend to
+    start, response time each hour for the last week (with outages shaded), and the full outage log. Every chart
+    has hover details and a "Show as a table". Response times are kept by the hour from 2.12 on (one small write
+    per system per hour); outages are kept for a year.
 - **Help Desk** (replacing Spiceworks, stage 1): a ticket queue for IT staff, under **Help Desk** in the menu.
   - Each ticket has a requester, subject and description, status (New, Open, Waiting, Closed), priority,
     category, the IT staff member it's assigned to, a location, and any number of linked devices.
