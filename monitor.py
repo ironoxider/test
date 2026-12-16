@@ -38,10 +38,13 @@ from flask import Blueprint, abort, current_app, flash, jsonify, redirect, rende
 
 import app as core
 import app_settings
+import sensors
 
 bp = Blueprint("systems", __name__, url_prefix="/helpdesk/systems")
 
 KINDS = {"ping": "Ping", "tcp": "Port (TCP)", "http": "Web page (HTTP/HTTPS)", "dns": "DNS server"}
+# What the pages call each kind, including sensors that report by email (added automatically, see sensors.py).
+KIND_NAMES = KINDS | {"frigga": "Temperature sensor (Frigga alert emails)"}
 COMMON_PORTS = {22: "SSH", 25: "SMTP", 53: "DNS", 80: "HTTP", 88: "Kerberos", 389: "LDAP", 443: "HTTPS",
                 445: "File sharing (SMB)", 636: "LDAPS", 3389: "Remote Desktop", 9100: "Printer (raw)"}
 DEFAULTS = {"monitor_email_down": True, "monitor_email_up": True, "monitor_cert_days": 14}
@@ -253,7 +256,8 @@ def run_due(force=False, only=None, checker=run_check):
         db = core.get_db()
         live = live_results()
         now = time.time()
-        rows = db.execute("SELECT * FROM monitors WHERE enabled = 1 ORDER BY sort_order, name").fetchall()
+        rows = db.execute("SELECT * FROM monitors WHERE enabled = 1 AND kind != 'frigga'"
+                          " ORDER BY sort_order, name").fetchall()  # sensors report by email (sensors.py)
         rows = [m for m in rows if (only is None or m["id"] in only)
                 and (force or is_due(m, live.get(m["id"], {}), now))]
         if not rows:
@@ -363,6 +367,8 @@ def describe(m):
         return f"{m['target']} port {m['port']}"
     if m["kind"] == "dns":
         return f"DNS {m['target']} ({(m['expect'] or 'www.google.com').strip()})"
+    if m["kind"] == "frigga":
+        return "Frigga sensor"
     return m["target"]
 
 
@@ -418,7 +424,8 @@ def board_systems(db):
         out.append({"id": m["id"], "name": m["name"], "kind": m["kind"], "where": describe(m), "state": state,
                     "critical": bool(m["critical"]), "since": m["status_since"], "error": m["last_error"],
                     "warning": warning, "ms": info.get("ms"), "checked_at": info.get("checked_at"),
-                    "notes": m["notes"], "enabled": bool(m["enabled"])})
+                    "notes": m["notes"], "enabled": bool(m["enabled"]),
+                    "reading": sensors.reading(m) if m["kind"] == "frigga" else None})
     rank = {"down": 0, "checking": 1, "warn": 2, "unknown": 3, "up": 4, "paused": 5}
     return sorted(out, key=lambda s: rank.get(s["state"], 9))
 
@@ -546,7 +553,7 @@ def index():
     events = db.execute("SELECT e.*, m.name FROM monitor_events e JOIN monitors m ON m.id = e.monitor_id"
                         " ORDER BY e.id DESC LIMIT 50").fetchall()
     import alerts
-    return render_template("systems.html", systems=systems, events=events, cfg=config(), KINDS=KINDS,
+    return render_template("systems.html", systems=systems, events=events, cfg=config(), KINDS=KIND_NAMES,
                            light_monitor=alerts.config()["light_monitor"],
                            can_edit=core.is_this_computer(request.remote_addr), now=time.time())
 
@@ -597,7 +604,7 @@ def detail(monitor_id):
     day_marks = [{"x": resp_chart["left"] + i * (resp_chart["right"] - resp_chart["left"]) / max(len(resp) - 1, 1),
                   "label": f"{r['at'].astimezone():%a}"} for i, r in enumerate(resp) if r["at"].astimezone().hour == 0]
     return render_template(
-        "system_detail.html", m=m, system=system, KINDS=KINDS, summary=h.summary(found, created, now),
+        "system_detail.html", m=m, system=system, KINDS=KIND_NAMES, summary=h.summary(found, created, now),
         days=list(zip(days, day_tips)), month_chart=month_chart, months=months, hour_chart=hour_chart, hours=hours,
         hour_names=hour_names, resp_chart=resp_chart, day_marks=day_marks, resp=resp,
         outage_log=list(reversed(found))[:200], duration=h.duration, has_response=any(r["avg"] for r in resp),
@@ -664,9 +671,31 @@ def edit(monitor_id):
     row = core.get_db().execute("SELECT * FROM monitors WHERE id = ?", (monitor_id,)).fetchone()
     if not row:
         abort(404)
+    if row["kind"] == sensors.KIND:
+        return _sensor_settings(row)
     if request.method == "GET":
         return _edit_page(dict(row), monitor_id)
     return _post_form(monitor_id)
+
+
+def _sensor_settings(row):
+    """A Frigga sensor: only its name, whether it's critical (the light) and paused can change."""
+    if request.method == "POST":
+        f = request.form
+        name = (f.get("name") or "").strip() or row["name"]
+        critical, enabled = (1 if f.get("critical") else 0), (1 if f.get("enabled") else 0)
+        db = core.get_db()
+        db.execute("UPDATE monitors SET name = ?, critical = ?, enabled = ?, notes = ? WHERE id = ?",
+                   (name, critical, enabled, (f.get("notes") or "").strip() or None, row["id"]))
+        if not critical or not enabled:
+            db.execute("UPDATE monitors SET alerted_at = NULL WHERE id = ?", (row["id"],))
+        if not enabled:
+            db.execute("UPDATE monitors SET status = 'unknown', status_since = NULL, last_error = NULL,"
+                       " sensor_state = NULL WHERE id = ?", (row["id"],))
+        db.commit()
+        flash(f"Saved {name}.", "success")
+        return redirect(url_for("systems.detail", monitor_id=row["id"]))
+    return render_template("sensor_form.html", m=row)
 
 
 def _post_form(monitor_id):

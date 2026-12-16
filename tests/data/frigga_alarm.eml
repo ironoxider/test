@@ -1,0 +1,104 @@
+Return-Path: <no-reply@friggatech.net>
+Authentication-Results: mx.google.com; dkim=pass header.i=@friggatech.net header.s=mail header.b=aouuJJhS; spf=pass (google.com: domain of no-reply@friggatech.net designates 3.9.198.184 as permitted sender) smtp.mailfrom=no-reply@friggatech.net; dmarc=pass (p=QUARANTINE sp=NONE dis=NONE) header.from=friggatech.net
+Content-Type: text/html; charset=utf-8
+From: no-reply@friggatech.net
+To: helpdesk-test@thehudsonschool.org
+Subject: Frigga-SmartLife:High Temperature Alarm Triggered
+Message-ID: <77133bd2-f275-923f-095f-d53b941a6f12@friggatech.net>
+Content-Transfer-Encoding: quoted-printable
+Date: Mon, 14 Dec 2026 08:25:58 +0000
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html><head>=09<meta charset=3D"UTF-8" /><title></title></head>
+<body style=3D"margin: 0;">
+<table role=3D"presentation" width=3D"100%"><tbody><tr><td align=3D"center"=
+ valign=3D"top">
+<table role=3D"presentation" width=3D"650"><tbody>
+<tr><td align=3D"center"><img src=3D"https://x93hsrl51ia7.820022.xyz/smar=
+tlife/resources/logo_20250820.jpg" alt=3D"Frigga SmartLife Logo"/>
+                                </td></tr>
+<tr><td style=3D"background-color: #ffffff;">
+<table role=3D"presentation" width=3D"100%"><tbody>
+                                            <tr>
+                                                <td align=3D"center" style=
+=3D"padding: 0 0 20px 0;">
+                                                    Tips from the Frigga-Sm=
+artlife Team
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td align=3D"center">
+                                                    Your multisensor Willow=
+ 2nd fl is currently in alarm status. Please check it at your convenience.
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td align=3D"center" style=
+=3D"padding: 0">
+                                                    <div style=3D"display: =
+inline-block;">
+                                                        <div style=3D'text-=
+align:center'>Temperature</div>
+                                                        <div style=3D'text-=
+align:center'>86.2=C2=B0F</div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+</tbody></table>
+<table role=3D"presentation" width=3D"100%"><tbody>
+<tr><td><table role=3D"presentation" width=3D"100%"><tbody><tr>
+                                                            <td style=3D"fo=
+nt-size: 14px;">
+                                                                Multisensor=
+:
+                                                            </td>
+                                                            <td align=3D"ri=
+ght">
+                                                                Willow 2nd =
+fl
+                                                            </td>
+</tr></tbody></table></td></tr>
+<tr><td><table role=3D"presentation" width=3D"100%"><tbody><tr>
+                                                            <td>
+                                                                Event Type:
+                                                            </td>
+                                                            <td align=3D"ri=
+ght">
+                                                               =20
+                                                                Temperature=
+ Alarm
+                                                               =20
+                                                            </td>
+</tr></tbody></table></td></tr>
+<tr><td><table role=3D"presentation" width=3D"100%"><tbody><tr>
+                                                            <td>
+                                                                Recorded Va=
+lue:
+                                                            </td>
+                                                            <td align=3D"ri=
+ght">
+                                                                86.2=C2=B0F
+                                                            </td>
+</tr></tbody></table></td></tr>
+<tr><td><table role=3D"presentation" width=3D"100%"><tbody><tr>
+                                                            <td>
+                                                                Occurred At=
+:
+                                                            </td>
+                                                            <td align=3D"ri=
+ght">
+                                                                12-14-2026 =
+04:25:00 (UTC-4:00)
+                                                            </td>
+</tr></tbody></table></td></tr>
+</tbody></table>
+<table role=3D"presentation" width=3D"100%"><tbody><tr><td align=3D"center">
+<p style=3D"margin: 0">Frigga Smartlife Monitoring System</p>
+<p style=3D"margin: 0">This is an automated message.</p>
+<p style=3D"margin: 0">Please do not reply to this email.</p>
+<p style=3D"margin: 0">Need assiatance? Contact<a href=3D"mailto:support@friggatech.net"> support@friggatech.net </a></p>
+</td></tr></tbody></table>
+</td></tr></tbody></table>
+</td></tr></tbody></table>
+</body></html>

@@ -26,6 +26,7 @@ import alerts
 import app as core
 import attachments as filestore
 import emailformat
+import sensors
 import app_settings
 import gmail_api
 
@@ -238,6 +239,9 @@ def parse_message(raw):
         "files": files,              # {"name", "type", "data"} to keep on the ticket
         "automatic": auto,
         "sent_at": sent_time(msg),
+        # Gmail's checks of who really sent it (for alerts from monitoring services, see sensors.py).
+        "auth": " ".join(str(h) for name in ("Authentication-Results", "ARC-Authentication-Results")
+                         for h in (msg.get_all(name) or [])),
     }
 
 
@@ -308,6 +312,17 @@ def process_mailbox(client, db, cfg, mailbox):
             continue
         raw, thread_id = client.get_raw(gmail_id)
         parsed = parse_message(raw)
+        if sensors.is_frigga(parsed):
+            # An alarm from a Frigga temperature sensor: the systems monitor, not a ticket.
+            if sensors.verified(parsed):
+                sensors.handle(db, parsed)
+                counts["sensors"] = counts.get("sensors", 0) + 1
+                db.commit()
+                client.add_label(gmail_id, imported)
+            else:
+                client.add_label(gmail_id, skipped_label)
+                counts["skipped"] += 1
+            continue
         ticket = find_ticket(db, parsed, thread_id)
         reason = skip_reason(parsed, cfg, mailbox)
         if reason and not (ticket and parsed["from_email"] and not parsed["automatic"]

@@ -32,7 +32,7 @@
   {% macro sys_tile(s) %}
     <div class="sys sys-{{ s.state }}" title="{{ s.where }}{% if s.error and s.state == 'down' %}: {{ s.error }}{% endif %}{% if s.warning %}: {{ s.warning }}{% endif %}">
       <span class="sys-dot" aria-hidden="true"></span><span class="sys-name">{{ s.name }}</span>
-      <span class="sys-info">{% if s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
+      <span class="sys-info">{% if s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.reading %}{{ s.reading }}{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
     </div>
   {% endmacro %}
   {% set others = systems|rejectattr('state', 'equalto', 'down')|list %}

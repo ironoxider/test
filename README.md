@@ -58,6 +58,11 @@ server to set up.
     start, response time each hour for the last week (with outages shaded), and the full outage log. Every chart
     has hover details and a "Show as a table". Response times are kept by the hour from 2.12 on (one small write
     per system per hour); outages are kept for a year.
+  - **Frigga temperature sensors** (no API, so through their alert emails): in the Frigga app, add the help desk
+    mailbox to the alert emails (or forward them with a Gmail filter). Each sensor then appears under Systems by
+    its Frigga name: "…Alarm Triggered" marks it in alarm (board banner and alarm, office light if critical,
+    history page), "…Back to Normal" clears it; temperature, humidity, power and connection alarms are kept
+    apart. Only emails Gmail confirms are from friggatech.net count, and they don't become tickets.
 - **Help Desk** (replacing Spiceworks, stage 1): a ticket queue for IT staff, under **Help Desk** in the menu.
   - Each ticket has a requester, subject and description, status (New, Open, Waiting, Closed), priority,
     category, the IT staff member it's assigned to, a location, and any number of linked devices.

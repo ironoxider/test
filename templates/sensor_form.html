@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ m.name }} · Systems{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('systems.detail', monitor_id=m.id) }}">← {{ m.name }}</a></p>
+<h1>{{ m.name }} <small>Temperature sensor (Frigga alert emails)</small></h1>
+<p>Frigga calls this sensor <strong>{{ m.target }}</strong>. Its alarms come from Frigga's alert emails to the help
+  desk mailbox; the alarm limits are set in the Frigga app.</p>
+<form method="post" class="device-form">
+  <fieldset>
+    <label>Name here<input name="name" value="{{ m.name }}" required></label>
+    <label class="checkbox wide"><input type="checkbox" name="critical" value="1" {% if m.critical %}checked{% endif %}>
+      Critical: an alarm turns on the office light and the board's siren</label>
+    <label class="checkbox wide"><input type="checkbox" name="enabled" value="1" {% if m.enabled %}checked{% endif %}>
+      Watch it (untick to ignore its emails for now)</label>
+    <label class="wide">Notes<textarea name="notes" rows="2">{{ m.notes or '' }}</textarea></label>
+  </fieldset>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+{% endblock %}

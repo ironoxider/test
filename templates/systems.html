@@ -36,7 +36,7 @@
         {% elif s.state == 'checking' %}<span class="warn-text">Up, but {{ s.warning }}</span>
         {% elif s.state == 'paused' %}<span class="muted">Paused</span>
         {% else %}<span class="muted">Not checked yet</span>{% endif %}</td>
-      <td class="num">{% if s.ms is not none and s.state != 'down' %}{{ s.ms|round|int }} ms{% endif %}</td>
+      <td class="num">{% if s.reading %}{{ s.reading }}{% elif s.ms is not none and s.state != 'down' %}{{ s.ms|round|int }} ms{% endif %}</td>
       <td class="num">{% if s.uptime_day is not none %}{{ '%g'|format(s.uptime_day) }}%{% endif %}</td>
       <td class="num">{% if s.uptime_week is not none %}{{ '%g'|format(s.uptime_week) }}%{% endif %}</td>
       <td class="small-note muted">{% if s.checked_at %}{{ ((now - s.checked_at)|int) }} s ago{% endif %}</td>

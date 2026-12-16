@@ -10,6 +10,7 @@
 </svg>
 {%- endmacro %}
 {% block content %}
+{% set sensor = m.kind == 'frigga' %}
 <p class="muted small-note"><a href="{{ url_for('systems.index') }}">← Systems</a></p>
 <div class="heading">
   <h1>{{ m.name }} <small>{{ KINDS[m.kind] }} · <span class="mono">{{ system.where if system else m.target }}</span></small></h1>
@@ -18,7 +19,8 @@
 
 <section class="sys-now {{ system.state if system else 'unknown' }}">
   {% if not m.enabled %}<strong>Paused</strong> (not being checked).
-  {% elif system and system.state == 'down' %}<span class="sys-badge down">● Down</span> for {{ system.since|lasted }}{% if system.error %} · {{ system.error }}{% endif %}
+  {% elif system and system.state == 'down' %}<span class="sys-badge down">● {{ 'In alarm' if sensor else 'Down' }}</span> for {{ system.since|lasted }}{% if system.error %} · {{ system.error }}{% endif %}
+  {% elif sensor and system and system.state == 'up' %}<span class="sys-badge up">● Normal</span>{% if system.since %} for {{ system.since|lasted }}{% endif %}{% if system.reading %} · last reading {{ system.reading }}{% endif %}
   {% elif system and system.state == 'up' %}<span class="sys-badge up">● Up</span>{% if system.since %} for {{ system.since|lasted }}{% endif %}{% if system.ms is not none %} · answered in {{ system.ms|round|int }} ms{% endif %}
   {% else %}<span class="sys-badge">● Not checked yet</span>{% endif %}
 </section>
@@ -72,6 +74,10 @@
   </section>
 </div>
 
+{% if sensor %}
+<p class="muted small-note">This sensor reports through Frigga's alert emails, so this page shows its alarms ("down" is
+  in alarm, "up" is normal). Live readings and their history are in the Frigga app.</p>
+{% else %}
 <h2>Response time <span class="muted">average each hour, last 7 days</span></h2>
 {% if has_response %}
 {% set c = resp_chart %}
@@ -96,8 +102,9 @@
 {% else %}
 <p class="muted">Response times are kept from version 2.12 on, by the hour; the chart fills in as the hours go by.</p>
 {% endif %}
+{% endif %}
 
-<h2>Outages</h2>
+<h2>{{ 'Alarms' if sensor else 'Outages' }}</h2>
 {% if outage_log %}
 <div class="table-wrap"><table>
   <thead><tr><th>Went down</th><th>Came back</th><th>Lasted</th><th>Why</th></tr></thead>
