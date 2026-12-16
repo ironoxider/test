@@ -312,7 +312,8 @@ def test_tcp_check():
         assert monitor.check_tcp("127.0.0.1", port, 2)["ok"] is True
     finally:
         srv.close()
-    result = monitor.check_tcp("127.0.0.1", free_port(), 2)
+    # Windows retries a refused connection for about 2 seconds before saying so: allow 5.
+    result = monitor.check_tcp("127.0.0.1", free_port(), 5)
     assert result["ok"] is False and "refused" in result["error"]
 
 
@@ -342,7 +343,7 @@ def test_http_check(web):
     assert missing["ok"] is False and "doesn't contain" in missing["error"]
     broken = monitor.check_http(web + "/broken", 3)
     assert broken["ok"] is False and "500" in broken["error"]
-    refused = monitor.check_http(f"http://127.0.0.1:{free_port()}/", 2)
+    refused = monitor.check_http(f"http://127.0.0.1:{free_port()}/", 5)  # see test_tcp_check
     assert refused["ok"] is False and "refused" in refused["error"]
 
 
