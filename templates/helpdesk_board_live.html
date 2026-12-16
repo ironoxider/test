@@ -38,7 +38,8 @@
       <span class="sys-info">{% if s.state == 'down' and s.sensor %}ALARM {% if s.reading %}{{ s.reading }} · {% endif %}{{ s.since|lasted }}{% elif s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.reading %}{{ s.reading }}{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
     </div>
   {% endmacro %}
-  {% set others = systems|rejectattr('state', 'equalto', 'down')|list %}
+  {# Systems set to show "only while it's down" (e.g. access points) stay off the board until they are. #}
+  {% set others = systems|rejectattr('state', 'equalto', 'down')|rejectattr('board', 'equalto', 'down')|list %}
   <section class="board-systems" aria-label="Systems">
     {% if down %}<div class="sys-pinned">{% for s in down %}{{ sys_tile(s) }}{% endfor %}</div>{% endif %}
     {% if others %}<div class="sys-scroll" data-col="systems" data-axis="x"><div class="sys-track">{% for s in others %}{{ sys_tile(s) }}{% endfor %}</div></div>{% endif %}

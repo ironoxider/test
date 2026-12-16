@@ -13,7 +13,8 @@
     down: {{ down|map(attribute='name')|join(', ') }}</span>{% else %}All {{ systems|rejectattr('state', 'equalto', 'paused')|list|length }} systems are up.{% endif %}</strong></p>
   <div class="actions">
     {% if systems %}<form method="post" action="{{ url_for('systems.check_all') }}"><button type="submit" class="secondary">Check all now</button></form>{% endif %}
-    {% if can_edit %}<a class="button" href="{{ url_for('systems.new') }}">+ Add a system</a>{% endif %}
+    {% if can_edit %}<a class="button secondary" href="{{ url_for('systems.import_csv') }}">Import from a CSV</a>
+    <a class="button" href="{{ url_for('systems.new') }}">+ Add a system</a>{% endif %}
   </div>
   {% if not can_edit %}<p class="muted small-note">Adding and changing systems works on the computer running Device Inventory
     (or through an SSH tunnel to it; see <code>pi/PI_SETUP.md</code>).</p>{% endif %}

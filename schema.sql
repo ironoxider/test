@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS monitors (
     last_error   TEXT,
     alerted_at   TEXT,                      -- when it went down (if critical), for the office light
     sensor_state TEXT,                      -- frigga sensors: the alarms in progress and the last reading (JSON)
+    board        TEXT NOT NULL DEFAULT 'always', -- on the board: 'always', or 'down' (only while it's down)
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

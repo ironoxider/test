@@ -54,7 +54,8 @@ TICK_SECONDS = 5
 KEEP_EVENTS_DAYS = 365
 MAX_WORKERS = 16
 FIELDS = ("name", "kind", "target", "port", "expect", "interval_s", "timeout_s", "failures",
-          "insecure", "critical", "enabled", "notes")
+          "insecure", "critical", "enabled", "notes", "board")
+BOARD_CHOICES = {"always": "Always", "down": "Only while it's down"}
 LIMITS = {"interval_s": (15, 3600, 60), "timeout_s": (1, 30, 5), "failures": (1, 10, 2)}
 
 _run_lock = threading.Lock()
@@ -426,7 +427,7 @@ def board_systems(db):
                     "warning": warning, "ms": info.get("ms"), "checked_at": info.get("checked_at"),
                     "notes": m["notes"], "enabled": bool(m["enabled"]),
                     "reading": sensors.reading(m) if m["kind"] == "frigga" else None,
-                    "sensor": m["kind"] == sensors.KIND,
+                    "sensor": m["kind"] == sensors.KIND, "board": m["board"] or "always",
                     "alarm": sensors.alarm_title(m) if m["kind"] == sensors.KIND else None})
     rank = {"down": 0, "checking": 1, "warn": 2, "unknown": 3, "up": 4, "paused": 5}
     # Problems first; then servers before sensors.
@@ -537,12 +538,13 @@ def form_values(form):
     v["enabled"] = 1 if form.get("enabled") else 0
     v["expect"] = v["expect"] or None
     v["notes"] = v["notes"] or None
+    v["board"] = "down" if form.get("board") == "down" else "always"
     return v, problems
 
 
 def blank():
     return {"name": "", "kind": "ping", "target": "", "port": None, "expect": "", "interval_s": 60,
-            "timeout_s": 5, "failures": 2, "insecure": 0, "critical": 1, "enabled": 1, "notes": ""}
+            "timeout_s": 5, "failures": 2, "insecure": 0, "critical": 1, "enabled": 1, "notes": "", "board": "always"}
 
 
 @bp.route("/")
@@ -667,6 +669,72 @@ def new():
     if request.method == "GET":
         return _edit_page(blank())
     return _post_form(None)
+
+
+@bp.route("/import", methods=["GET", "POST"])
+def import_csv():
+    """Add many systems from a CSV: upload, check the preview, then add them."""
+    import systemimport as si
+    f = request.form
+    options = {"kind": f.get("kind") if f.get("kind") in ("ping", "tcp") else "ping",
+               "port": f.get("port") or "", "critical": bool(f.get("critical")) if f else False,
+               "board": "always" if f.get("board") == "always" else "down", "prefix": (f.get("prefix") or "")[:40],
+               "failures": f.get("failures") or "3"}
+    if request.method == "GET":
+        return render_template("system_import.html", step="upload", o=options)
+    upload = request.files.get("file")
+    text = upload.read() if upload and upload.filename else (f.get("csv") or "")
+    try:
+        headings, rows = si.read(text)
+    except si.ImportError_ as e:
+        flash(str(e), "error")
+        return render_template("system_import.html", step="upload", o=options), 400
+    if isinstance(text, bytes):
+        text = text.decode("utf-8-sig", errors="replace")
+    guessed = si.guess(headings, rows)
+
+    def column(name):
+        value = f.get(name)
+        if value is not None and value.isdigit() and int(value) < len(headings):
+            return int(value)
+        return None if value == "" else guessed[name]
+    name_col, address_col = column("name"), column("address")
+    note_cols = [int(i) for i in f.getlist("notes") if i.isdigit() and int(i) < len(headings)] if "step" in f \
+        else [i for i, h in enumerate(headings) if i not in (name_col, address_col)
+              and re.search(r"locat|room|floor|build|site|model|mac|serial", h, re.I)]
+    port = None
+    if options["kind"] == "tcp":
+        try:
+            port = int(options["port"])
+            assert 1 <= port <= 65535
+        except (ValueError, AssertionError):
+            flash("A port check needs a port number (for example 443 for an access point's web page).", "error")
+            options["kind"] = "ping"
+    db = core.get_db()
+    existing = {r[0].lower() for r in db.execute("SELECT target FROM monitors WHERE kind = ?", (options["kind"],))}
+    planned = si.plan(existing, headings, rows, name_col, address_col, note_cols, options["prefix"])
+    adding = [p for p in planned if not p["skip"]]
+    if not f.get("add") or not adding:
+        if f.get("add"):
+            flash("Nothing to add: every row was left out (see why below).", "error")
+        return render_template("system_import.html", step="preview", o=options, headings=headings, csv_text=text,
+                               name_col=name_col, address_col=address_col, note_cols=note_cols, planned=planned,
+                               adding=len(adding))
+    try:
+        failures = min(10, max(1, int(options["failures"])))
+    except ValueError:
+        failures = 3
+    order = db.execute("SELECT COALESCE(MAX(sort_order), 0) FROM monitors").fetchone()[0]
+    for i, p in enumerate(adding, 1):
+        db.execute("INSERT INTO monitors (name, kind, target, port, interval_s, timeout_s, failures, critical, enabled,"
+                   " notes, board, sort_order) VALUES (?, ?, ?, ?, 60, 5, ?, ?, 1, ?, ?, ?)",
+                   (p["name"], options["kind"], p["target"], port, failures, 1 if options["critical"] else 0,
+                    p["notes"], options["board"], order + i))
+    db.commit()
+    flash(f"Added {len(adding)} system{'s' if len(adding) != 1 else ''}"
+          + (f" ({len(planned) - len(adding)} rows left out)" if len(planned) > len(adding) else "")
+          + ". They'll be checked within a minute.", "success")
+    return redirect(url_for("systems.index"))
 
 
 @bp.route("/<int:monitor_id>/edit", methods=["GET", "POST"])

@@ -496,3 +496,4 @@ body.server-lost #live { opacity: 0.35; }
   background: var(--text); color: var(--bg); font-size: 0.85em; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
 .chart-table { margin: 4px 0 12px; } .chart-table summary { cursor: pointer; color: var(--accent); font-size: 0.9em; }
 .chart-table table { margin-top: 6px; }
+.import-notes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }

@@ -58,6 +58,11 @@ server to set up.
     start, response time each hour for the last week (with outages shaded), and the full outage log. Every chart
     has hover details and a "Show as a table". Response times are kept by the hour from 2.12 on (one small write
     per system per hour); outages are kept for a year.
+  - **Import from a CSV** (Systems → Import from a CSV): add a whole list at once, e.g. every access point at a
+    campus. The name and IP columns are guessed from the headings (and can be changed), other columns can go into
+    each one's notes, and a preview shows what's added and what's left out (no address, already on the list).
+    Imported systems default to not critical and to **showing on the board only while they're down**, a setting
+    every system now has, so a long list doesn't crowd the board.
   - **Frigga temperature sensors** (no API, so through their alert emails): in the Frigga app, add the help desk
     mailbox to the alert emails (or forward them with a Gmail filter). Each sensor then appears under Systems by
     its Frigga name: "…Alarm Triggered" marks it in alarm (board banner and alarm, office light if critical,

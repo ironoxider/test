@@ -49,6 +49,13 @@
       about 15 seconds after it stops answering, and one lost packet doesn't set off the alarm.</p>
     <label class="checkbox wide"><input type="checkbox" name="critical" value="1" {% if m.critical %}checked{% endif %}>
       Critical: turn on the office light and the board's siren when it goes down (it's shown and emailed either way)</label>
+    <label>Show on the board
+      <select name="board">
+        <option value="always" {% if m.board != 'down' %}selected{% endif %}>Always</option>
+        <option value="down" {% if m.board == 'down' %}selected{% endif %}>Only while it's down</option>
+      </select></label>
+    <p class="muted small-note">"Only while it's down" suits long lists like access points: they're watched all the time
+      but only take space on the board when something's wrong.</p>
     <label class="checkbox wide"><input type="checkbox" name="enabled" value="1" {% if m.enabled %}checked{% endif %}>
       Watch it (untick to pause, e.g. during maintenance)</label>
     <label class="wide">Notes (shown on the Systems page)

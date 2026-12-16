@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Import systems · Systems{% endblock %}
+{% macro options_fields() %}
+  <fieldset>
+    <legend>How to watch them</legend>
+    <label>Check
+      <select name="kind">
+        <option value="ping" {% if o.kind == 'ping' %}selected{% endif %}>Ping (answers on the network)</option>
+        <option value="tcp" {% if o.kind == 'tcp' %}selected{% endif %}>A port (e.g. 443, its web page)</option>
+      </select></label>
+    <label>Port (for a port check)<input type="number" name="port" min="1" max="65535" value="{{ o.port }}" placeholder="443"></label>
+    <label>Down after this many failed checks in a row<input type="number" name="failures" min="1" max="10" value="{{ o.failures }}"></label>
+    <label>Name prefix (optional)<input name="prefix" value="{{ o.prefix }}" placeholder="Willow AP "></label>
+    <label>Show on the board
+      <select name="board">
+        <option value="down" {% if o.board == 'down' %}selected{% endif %}>Only while it's down</option>
+        <option value="always" {% if o.board == 'always' %}selected{% endif %}>Always</option>
+      </select></label>
+    <label class="checkbox wide"><input type="checkbox" name="critical" value="1" {% if o.critical %}checked{% endif %}>
+      Critical: one going down turns on the office light and the siren (it's shown and emailed either way)</label>
+  </fieldset>
+{% endmacro %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('systems.index') }}">← Systems</a></p>
+<h1>Import systems from a CSV</h1>
+{% if step == 'upload' %}
+<p>For a list of devices to watch, such as every access point at a campus. Any spreadsheet saved as CSV works, with a
+  row of headings and one row per device, including a column with its IP address (or host name). You'll see a preview
+  before anything is added.</p>
+<form method="post" enctype="multipart/form-data" class="device-form">
+  <fieldset>
+    <legend>The file</legend>
+    <label class="wide">CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>
+  </fieldset>
+  {{ options_fields() }}
+  <div class="actions"><button type="submit">Preview</button></div>
+</form>
+{% else %}
+<form method="post" class="device-form">
+  <input type="hidden" name="step" value="preview">
+  <textarea name="csv" hidden>{{ csv_text }}</textarea>
+  <fieldset>
+    <legend>Columns</legend>
+    <label>Name<select name="name">
+      <option value="" {% if name_col is none %}selected{% endif %}>(use the address)</option>
+      {% for h in headings %}<option value="{{ loop.index0 }}" {% if loop.index0 == name_col %}selected{% endif %}>{{ h }}</option>{% endfor %}
+    </select></label>
+    <label>Address (IP or host name)<select name="address">
+      {% for h in headings %}<option value="{{ loop.index0 }}" {% if loop.index0 == address_col %}selected{% endif %}>{{ h }}</option>{% endfor %}
+    </select></label>
+    <div class="wide"><span class="muted small-note">Put these columns in each one's notes:</span>
+      <div class="import-notes">{% for h in headings %}{% if loop.index0 not in (name_col, address_col) %}
+        <label class="checkbox"><input type="checkbox" name="notes" value="{{ loop.index0 }}" {% if loop.index0 in note_cols %}checked{% endif %}> {{ h }}</label>
+      {% endif %}{% endfor %}</div></div>
+  </fieldset>
+  {{ options_fields() }}
+  <div class="actions">
+    <button type="submit" class="secondary">Update the preview</button>
+    {% if adding %}<button type="submit" name="add" value="1">Add {{ adding }} system{{ 's' if adding != 1 }}</button>{% endif %}
+  </div>
+</form>
+<h2>Preview <span class="muted">{{ adding }} to add{% if planned|length > adding %}, {{ planned|length - adding }} left out{% endif %}</span></h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Address</th><th>Notes</th><th></th></tr></thead>
+  <tbody>{% for p in planned %}
+  <tr class="{{ 'muted' if p.skip }}"><td>{{ p.name }}</td><td class="mono">{{ p.target }}</td><td class="small-note">{{ p.notes or '' }}</td>
+    <td class="small-note">{% if p.skip %}Left out: {{ p.skip }}{% else %}<span class="ok-text">Add</span>{% endif %}</td></tr>
+  {% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

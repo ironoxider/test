@@ -199,7 +199,7 @@ def init_db():
     add_missing_columns(db, {"tickets": ["gmail_thread_id", "unread INTEGER NOT NULL DEFAULT 0",
                                          "alerted_at", "alert_reason", "status_token"],
                              "ticket_messages": ["author_email", "message_id", "gmail_id", "gmail_thread_id"],
-                             "monitors": ["sensor_state"]})
+                             "monitors": ["sensor_state", "board TEXT NOT NULL DEFAULT 'always'"]})
     db.executescript(schema)
     if old_tickets:
         copy_v1_tickets(db)
@@ -421,7 +421,7 @@ LOCAL_ONLY = {"settings", "backup_download", "backup_now", "backup_auto_now", "h
               "helpdesk.email_connect", "helpdesk.email_oauth", "helpdesk.email_disconnect",
               "helpdesk.todo_setup", "helpdesk.status_setup",
               # The systems monitor's list: adding one makes this computer connect wherever it says.
-              "systems.new", "systems.edit", "systems.delete", "systems.move", "systems.settings"}
+              "systems.new", "systems.import_csv", "systems.edit", "systems.delete", "systems.move", "systems.settings"}
 
 
 def light_key_ok():
