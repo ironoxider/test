@@ -107,6 +107,15 @@ def siren_on_board(current_state):
     return mode == "always" or not light_connected()
 
 
+def light_reason(reason, systems):
+    """Why the light is on, in words; sensors in alarm say what kind ("Temperature alarm")."""
+    if reason == "system" and systems and all(r["kind"] == "frigga" for r in systems):
+        import sensors
+        titles = list(dict.fromkeys(sensors.alarm_title(r) for r in systems))
+        return titles[0] if len(titles) == 1 else "Sensor alarm"
+    return REASONS.get(reason) if reason else None
+
+
 def state(db):
     """What the light should do, and why."""
     cfg = config()
@@ -129,7 +138,7 @@ def state(db):
     return {
         "light": bool(rows) or bool(systems) or testing,
         "reason": reason,
-        "reason_text": REASONS.get(reason) if reason else None,
+        "reason_text": light_reason(reason, systems),
         "alerts": len(rows),
         "ticket": {"id": latest["id"], "subject": latest["subject"], "priority": latest["priority"]} if latest else None,
         "unread": counts["unread"] or 0, "new": counts["new"] or 0, "urgent_open": counts["urgent"] or 0,

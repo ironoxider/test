@@ -119,3 +119,31 @@ def test_settings_pause_and_no_active_checks(app, client, gmail):
     gmail.deliver(frigga("normal"), thread="f2")
     check(client)
     assert sensor(app)["status"] == "unknown"
+
+
+def test_board_says_alarm_not_down(app, client, gmail):
+    from datetime import datetime, timedelta, timezone
+    from test_systems import add
+    gmail.deliver(frigga("alarm"), thread="f1")
+    check(client)
+    live = client.get("/helpdesk/board/live").data.decode()
+    assert "Temperature alarm" in live and "system down" not in live.lower()
+    assert "ALARM 86.2°F" in live and "DOWN" not in live
+    assert client.get("/helpdesk/light/status").get_json()["reason_text"] == "Temperature alarm"
+    assert "Temperature alarm</strong> for" in client.get("/helpdesk/systems/").data.decode()
+    # With a server down too, both are named.
+    add(client, name="File server")
+    with app.app_context():
+        db = db_of(app)
+        db.execute("UPDATE monitors SET status = 'down', status_since = ?, alerted_at = ? WHERE kind = 'tcp'",
+                   ((datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M:%S"),) * 2)
+        db.commit()
+    live = client.get("/helpdesk/board/live").data.decode()
+    assert "1 system down · Temperature alarm" in live
+    assert client.get("/helpdesk/light/status").get_json()["reason_text"] == "System down"
+
+
+def test_alarm_titles():
+    assert sensors.alarm_title({"sensor_state": '{"active": {"temperature": {}, "humidity": {}}}'}) == \
+        "Temperature & humidity alarm"
+    assert sensors.alarm_title({"sensor_state": None}) == "Sensor alarm"

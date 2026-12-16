@@ -74,6 +74,19 @@ def reading(row):
     return last.get("value") or None
 
 
+METRIC_NAMES = {"temperature": "Temperature", "humidity": "Humidity", "power": "Power", "battery": "Battery",
+                "connection": "Connection", "other": "Sensor"}
+
+
+def alarm_title(row):
+    """What a sensor's alarm is, for the board: "Temperature alarm", "Temperature & humidity alarm"."""
+    metrics = [METRIC_NAMES.get(k, "Sensor") for k in (_state(row).get("active") or {})]
+    if not metrics:
+        return "Sensor alarm"
+    words = metrics[0] if len(metrics) == 1 else " & ".join([metrics[0]] + [m.lower() for m in metrics[1:]])
+    return f"{words} alarm"
+
+
 def describe_alarm(active):
     return "; ".join(f"{a['subject'] or a['event']}: {a['value']}" if a.get("value") else (a["subject"] or a["event"])
                      for a in active.values())

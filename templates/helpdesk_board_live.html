@@ -5,10 +5,13 @@
      data-down="{{ down|map(attribute='id')|join(',') }}">
   {% if down %}
   <div class="board-down" role="alert">
-    <div class="bd-title">{{ down|length }} system{{ 's' if down|length != 1 }} down</div>
+    {% set alarms = down|selectattr('sensor')|list %}{% set servers = down|rejectattr('sensor')|list %}
+    <div class="bd-title">{% if servers %}{{ servers|length }} system{{ 's' if servers|length != 1 }} down{% endif %}
+      {%- if servers and alarms %} · {% endif %}
+      {%- if alarms|length == 1 %}{{ alarms[0].alarm }}{% elif alarms %}{{ alarms|length }} sensor alarms{% endif %}</div>
     <div class="bd-list">{% for s in down %}
       <div class="bd-item"><strong>{{ s.name }}</strong> <span class="bd-for">{{ s.since|lasted }}</span>
-        <span class="bd-why">{{ s.where }}{% if s.error %} · {{ s.error }}{% endif %}</span></div>{% endfor %}</div>
+        <span class="bd-why">{% if s.sensor %}{{ s.error }}{% else %}{{ s.where }}{% if s.error %} · {{ s.error }}{% endif %}{% endif %}</span></div>{% endfor %}</div>
   </div>
   {% endif %}
   {% if light.light %}
@@ -32,7 +35,7 @@
   {% macro sys_tile(s) %}
     <div class="sys sys-{{ s.state }}" title="{{ s.where }}{% if s.error and s.state == 'down' %}: {{ s.error }}{% endif %}{% if s.warning %}: {{ s.warning }}{% endif %}">
       <span class="sys-dot" aria-hidden="true"></span><span class="sys-name">{{ s.name }}</span>
-      <span class="sys-info">{% if s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.reading %}{{ s.reading }}{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
+      <span class="sys-info">{% if s.state == 'down' and s.sensor %}ALARM {% if s.reading %}{{ s.reading }} · {% endif %}{{ s.since|lasted }}{% elif s.state == 'down' %}DOWN {{ s.since|lasted }}{% elif s.state == 'warn' %}{{ s.warning }}{% elif s.state == 'checking' %}not answering…{% elif s.state == 'paused' %}paused{% elif s.state == 'unknown' %}checking…{% elif s.reading %}{{ s.reading }}{% elif s.ms is not none %}{{ s.ms|round|int }} ms{% else %}up{% endif %}</span>
     </div>
   {% endmacro %}
   {% set others = systems|rejectattr('state', 'equalto', 'down')|list %}

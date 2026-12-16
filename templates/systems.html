@@ -30,7 +30,7 @@
       <td><a class="sys-name" href="{{ url_for('systems.detail', monitor_id=s.id) }}"><strong>{{ s.name }}</strong></a>{% if not s.critical %} <span class="muted small-note" title="Doesn't turn on the office light">(not critical)</span>{% endif %}
         {% if s.notes %}<span class="muted small-note sys-notes">{{ s.notes }}</span>{% endif %}</td>
       <td><span class="mono">{{ s.where }}</span><br><span class="muted small-note">{{ KINDS[s.kind] }}</span></td>
-      <td>{% if s.state == 'down' %}<strong class="error-text">Down</strong> for {{ s.since|lasted }}<br><span class="small-note">{{ s.error }}</span>
+      <td>{% if s.state == 'down' %}<strong class="error-text">{{ s.alarm if s.sensor else 'Down' }}</strong> for {{ s.since|lasted }}<br><span class="small-note">{{ s.error }}</span>
         {% elif s.state == 'up' %}Up{% if s.since %} <span class="muted small-note">for {{ s.since|lasted }}</span>{% endif %}
         {% elif s.state == 'warn' %}<span class="warn-text">Up, but {{ s.warning }}</span>
         {% elif s.state == 'checking' %}<span class="warn-text">Up, but {{ s.warning }}</span>

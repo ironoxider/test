@@ -425,15 +425,18 @@ def board_systems(db):
                     "critical": bool(m["critical"]), "since": m["status_since"], "error": m["last_error"],
                     "warning": warning, "ms": info.get("ms"), "checked_at": info.get("checked_at"),
                     "notes": m["notes"], "enabled": bool(m["enabled"]),
-                    "reading": sensors.reading(m) if m["kind"] == "frigga" else None})
+                    "reading": sensors.reading(m) if m["kind"] == "frigga" else None,
+                    "sensor": m["kind"] == sensors.KIND,
+                    "alarm": sensors.alarm_title(m) if m["kind"] == sensors.KIND else None})
     rank = {"down": 0, "checking": 1, "warn": 2, "unknown": 3, "up": 4, "paused": 5}
-    return sorted(out, key=lambda s: rank.get(s["state"], 9))
+    # Problems first; then servers before sensors.
+    return sorted(out, key=lambda s: (rank.get(s["state"], 9), s["sensor"]))
 
 
 def alert_rows(db, ack_at):
     """Critical systems that are down and haven't been silenced (they turn the light on)."""
     return db.execute(
-        "SELECT id, name, alerted_at FROM monitors WHERE status = 'down' AND enabled = 1 AND critical = 1"
+        "SELECT id, name, kind, alerted_at, sensor_state FROM monitors WHERE status = 'down' AND enabled = 1 AND critical = 1"
         " AND alerted_at IS NOT NULL AND (? IS NULL OR alerted_at > ?) ORDER BY alerted_at DESC",
         (ack_at, ack_at)).fetchall()
 
