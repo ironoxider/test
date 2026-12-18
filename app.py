@@ -140,6 +140,8 @@ def create_app(test_config=None):
     app.register_blueprint(statuspages.bp)
     import scan  # noqa: E402
     app.register_blueprint(scan.bp)
+    import returns  # noqa: E402
+    app.register_blueprint(returns.bp)
     app.register_blueprint(monitor.bp)
 
     @app.context_processor
@@ -421,7 +423,7 @@ def is_this_computer(addr):
 # Pages that can only be opened on the computer running the app.
 LOCAL_ONLY = {"settings", "backup_download", "backup_now", "backup_auto_now", "helpdesk.email_setup", "helpdesk.light_setup",
               "helpdesk.email_connect", "helpdesk.email_oauth", "helpdesk.email_disconnect",
-              "helpdesk.todo_setup", "helpdesk.status_setup",
+              "helpdesk.todo_setup", "helpdesk.status_setup", "collections.delete",
               # The systems monitor's list: adding one makes this computer connect wherever it says.
               "systems.new", "systems.import_csv", "systems.edit", "systems.delete", "systems.move", "systems.settings"}
 

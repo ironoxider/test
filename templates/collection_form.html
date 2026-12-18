@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Start a collection · Device Inventory{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('collections.index') }}">← Collections</a></p>
+<h1>Start a collection</h1>
+{% for e in errors %}<div class="flash error">{{ e }}</div>{% endfor %}
+<form method="post" class="device-form">
+  <fieldset>
+  <label>Name <input name="name" value="{{ form.name }}" required></label>
+  <label>Which devices are coming back?
+    <select name="category">
+      <option value="">Every assigned device</option>
+      {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == form.category }}>Assigned {{ c }}s</option>{% endfor %}
+    </select>
+    <span class="small-note">Every device of this kind that is assigned to someone now goes on the "Still out" list.
+      You can still scan anything else; it's marked as not on the list.</span></label>
+  <label>A returned device's status
+    <select name="good_status">{% for s in statuses %}<option {{ 'selected' if s == form.good_status }}>{{ s }}</option>{% endfor %}</select></label>
+  <label>A damaged device's status
+    <select name="damaged_status">{% for s in statuses %}<option {{ 'selected' if s == form.damaged_status }}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Move returned devices to
+    <select name="location_id"><option value="">(leave the location as it is)</option>
+      {% for l in locations %}<option value="{{ l.id }}" {{ 'selected' if l.id|string == form.location_id|string }}>{{ l.name }}</option>{% endfor %}
+    </select></label>
+  <p class="small-note wide">Each scan clears "Assigned to" (the device goes back in the pool). The device's history keeps who returned it.</p>
+  </fieldset>
+  <div class="actions"><button type="submit">Start</button>
+    <a href="{{ url_for('collections.index') }}">Cancel</a></div>
+</form>
+{% endblock %}

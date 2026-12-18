@@ -178,3 +178,33 @@ CREATE TABLE IF NOT EXISTS monitor_hourly (
     ms_max     REAL,
     PRIMARY KEY (monitor_id, hour)
 );
+
+-- Collections (2.16): e.g. the end-of-year Chromebook return. Each scan marks a device returned, good or damaged.
+CREATE TABLE IF NOT EXISTS collections (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL,
+    category        TEXT,                               -- which assigned devices are expected back (NULL = all)
+    good_status     TEXT NOT NULL DEFAULT 'In Storage',
+    damaged_status  TEXT NOT NULL DEFAULT 'In Repair',
+    location_id     INTEGER REFERENCES locations(id) ON DELETE SET NULL,  -- where returned devices go (NULL = unchanged)
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    closed_at       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS collection_items (
+    collection_id    INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    device_id        INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    assigned_to      TEXT,         -- who had it when the collection started (or when it was scanned)
+    expected         INTEGER NOT NULL DEFAULT 1,  -- 0 = scanned but wasn't on the list
+    returned_at      TEXT,
+    condition        TEXT,         -- good, damaged
+    damage           TEXT,         -- e.g. "Cracked screen, Keyboard"
+    note             TEXT,
+    ticket_id        INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+    prev_status      TEXT,         -- for Undo
+    prev_location_id INTEGER,
+    prev_assigned_to TEXT,
+    PRIMARY KEY (collection_id, device_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_collection_items_device ON collection_items(device_id);

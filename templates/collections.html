@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Collections · Device Inventory{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('scan.scan') }}">← Scan</a></p>
+<div class="heading"><h1>Collect devices back</h1>
+  <a class="button" href="{{ url_for('collections.new') }}">+ Start a collection</a></div>
+<p>For the end-of-year return: start a collection, then scan each device as it comes in. Each one is marked returned,
+  taken off its student and put back in the pool. Damaged ones get a quiet help desk ticket (no email is sent), and the
+  <strong>Still out</strong> list shows who hasn't returned theirs.</p>
+{% if collections %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Collection</th><th>Started</th><th>Returned</th><th>Damaged</th><th>Still out</th><th></th></tr></thead>
+  <tbody>
+  {% for c, n in collections %}
+    <tr><td><a href="{{ url_for('collections.view', collection_id=c.id) }}"><strong>{{ c.name }}</strong></a>
+        {% if c.category %}<span class="muted"> · {{ c.category }}</span>{% endif %}</td>
+      <td>{{ c.created_at[:10] }}</td><td>{{ n.returned or 0 }}</td><td>{{ n.damaged or 0 }}</td><td>{{ n.out or 0 }}</td>
+      <td>{% if c.closed_at %}<span class="badge status-in-storage">Finished</span>{% else %}<span class="badge status-in-service">Scanning</span>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No collections yet.</p>{% endif %}
+{% endblock %}

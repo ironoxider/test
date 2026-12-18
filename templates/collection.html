@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}{{ coll.name }} · Collections{% endblock %}
+{% block content %}
+<p class="muted small-note"><a href="{{ url_for('collections.index') }}">← Collections</a></p>
+<h1>{{ coll.name }}</h1>
+<p class="muted">{{ ('Assigned ' ~ coll.category ~ 's') if coll.category else 'Every assigned device' }} ·
+  returned → <strong>{{ coll.good_status }}</strong>{% if coll.location %} in {{ coll.location }}{% endif %} ·
+  damaged → <strong>{{ coll.damaged_status }}</strong> and a help desk ticket (no email)</p>
+
+{% macro damage_form(device_id, open=false) %}
+<form method="post" action="{{ url_for('collections.damage', collection_id=coll.id, device_id=device_id) }}" class="damage-form">
+  <input type="hidden" name="view" value="{{ view }}">
+  <div class="damage-kinds">{% for k in damage_kinds %}<label><input type="checkbox" name="damage" value="{{ k }}"> {{ k }}</label>{% endfor %}</div>
+  <input name="note" placeholder="Note (optional), e.g. which keys, or what the student said" aria-label="Damage note">
+  <button type="submit" class="danger">Mark damaged</button>
+</form>
+{% endmacro %}
+
+{% if coll.closed_at %}
+  <div class="flash">Finished on {{ coll.closed_at[:10] }}. <form method="post" class="inline" action="{{ url_for('collections.finish', collection_id=coll.id) }}">
+    <input type="hidden" name="reopen" value="1"><button type="submit" class="secondary small">Reopen to scan more</button></form></div>
+{% else %}
+  {% set scan_action = url_for('collections.scan', collection_id=coll.id) %}{% set scan_method = 'post' %}
+  {% set scan_hidden = {'view': view} %}{% set code = '' %}
+  {% include '_scan_box.html' %}
+{% endif %}
+
+{% if result %}
+<div class="scan-result {{ 'good' if result == 'returned' else ('bad' if result in ('missing', 'several') else 'warn') }}" id="scan-result">
+  {% if result in ('returned', 'unexpected') and last %}
+    <p class="big">{{ '✓' if result == 'returned' else '!' }} <a href="{{ url_for('device_view', device_id=last.device_id) }}">{{ last.asset_tag or last.name }}</a> returned
+      {% if last.assigned_to %}by <strong>{{ last.assigned_to }}</strong>{% endif %}</p>
+    <p>{{ last.name }}{% if last.model %} · {{ last.model }}{% endif %} · now <strong>{{ last.status }}</strong>
+      {% if result == 'unexpected' %}<br><strong>It wasn't on the list</strong>{% if not last.assigned_to %} (it wasn't assigned to anyone){% else %} (assigned after this collection started){% endif %}.{% endif %}</p>
+    <details class="damage-details"><summary>Damaged? Mark it here</summary>{{ damage_form(last.device_id) }}</details>
+    <form method="post" class="inline" action="{{ url_for('collections.undo', collection_id=coll.id, device_id=last.device_id) }}">
+      <input type="hidden" name="view" value="{{ view }}"><button type="submit" class="link plain small-note">Undo this scan</button></form>
+  {% elif result == 'again' and last %}
+    <p class="big">! {{ last.asset_tag or last.name }} was already scanned</p>
+    <p>Returned {{ last.returned_at }} UTC{% if last.assigned_to %} by {{ last.assigned_to }}{% endif %}{% if last.condition == 'damaged' %}, damaged ({{ last.damage }}){% endif %}. Nothing was changed.</p>
+  {% elif result == 'missing' %}
+    <p class="big">✗ Not in the inventory: <span class="mono">{{ code }}</span></p>
+    <p><a href="{{ url_for('device_new', asset_tag=code) }}" target="_blank" rel="noopener">Add it as a new device</a> (opens a new tab), then scan it again.</p>
+  {% else %}
+    <p class="big">✗ Several devices match <span class="mono">{{ code }}</span></p>
+    <p>Scan the asset tag instead, or <a href="{{ url_for('scan.scan', code=code) }}">see which ones</a>.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="stats">
+  <a class="stat" href="{{ url_for('collections.view', collection_id=coll.id, view='out') }}"><strong>{{ counts.out or 0 }}</strong><span>Still out</span></a>
+  <a class="stat" href="{{ url_for('collections.view', collection_id=coll.id, view='returned') }}"><strong>{{ counts.returned or 0 }}</strong><span>Returned</span></a>
+  <a class="stat{{ ' alert' if counts.damaged }}" href="{{ url_for('collections.view', collection_id=coll.id, view='damaged') }}"><strong>{{ counts.damaged or 0 }}</strong><span>Damaged</span></a>
+  <div><strong>{{ (counts.total or 0) - (counts.extra or 0) }}</strong><span>Expected{% if counts.extra %} · {{ counts.extra }} more not on the list{% endif %}</span></div>
+</div>
+
+<div class="heading">
+  <nav class="tabs">{% for key, label in views.items() %}<a class="tab{{ ' active' if key == view }}" href="{{ url_for('collections.view', collection_id=coll.id, view=key) }}">{{ label }}</a>{% endfor %}</nav>
+  <a class="button secondary" href="{{ url_for('collections.export', collection_id=coll.id, view=view) }}">Download this list (CSV)</a>
+</div>
+{% if rows %}
+<div class="table-wrap"><table class="collection-table">
+  <thead><tr><th>Device</th><th>{{ 'Assigned to' if view == 'out' else 'Returned by' }}</th><th>Result</th><th>Damage</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{{ url_for('device_view', device_id=r.device_id) }}"><strong>{{ r.asset_tag or r.name }}</strong></a>
+        <span class="muted">{{ r.model or r.name }}</span></td>
+      <td>{{ r.assigned_to or '—' }}</td>
+      <td>{% if not r.returned_at %}<span class="badge status-in-repair">Still out</span>
+          {% elif r.condition == 'damaged' %}<span class="badge status-lost">Damaged</span>
+          {% else %}<span class="badge status-in-service">Returned</span>{% endif %}
+          {% if r.returned_at and not r.expected %}<span class="muted small-note">not on the list</span>{% endif %}
+          {% if r.returned_at %}<div class="muted small-note">{{ r.returned_at }} UTC</div>{% endif %}</td>
+      <td>{% if r.damage %}{{ r.damage }}{% if r.note %}<div class="muted small-note">{{ r.note }}</div>{% endif %}
+          {% if r.ticket_id %}<div><a href="{{ url_for('helpdesk.view', ticket_id=r.ticket_id) }}">Ticket #{{ r.ticket_id }}</a>
+            <span class="muted small-note">{{ r.ticket_status }}</span></div>{% endif %}{% endif %}</td>
+      <td>{% if r.condition == 'damaged' %}
+            <form method="post" class="inline" action="{{ url_for('collections.good', collection_id=coll.id, device_id=r.device_id) }}">
+              <input type="hidden" name="view" value="{{ view }}"><button type="submit" class="secondary small">Not damaged</button></form>
+          {% elif r.returned_at %}<details class="damage-details"><summary>Damaged?</summary>{{ damage_form(r.device_id) }}</details>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">{{ {'out': 'Nothing is still out.', 'damaged': 'No damaged devices.', 'returned': 'Nothing scanned yet.'}.get(view, 'Nothing here yet.') }}</p>{% endif %}
+
+<div class="actions collection-foot">
+  {% if not coll.closed_at %}<form method="post" action="{{ url_for('collections.finish', collection_id=coll.id) }}">
+    <button type="submit" class="secondary">Finish this collection</button></form>{% endif %}
+  <a href="{{ url_for('helpdesk.queue', view='all', category='Return damage') }}">All return-damage tickets in the help desk</a>
+  <form method="post" action="{{ url_for('collections.delete', collection_id=coll.id) }}"
+        onsubmit="return confirm('Delete this collection\'s lists? Devices, their history and tickets are not changed.')">
+    <button type="submit" class="link danger small-note">Delete collection</button></form>
+</div>
+<script src="{{ url_for('static', filename='vendor/zxing.min.js') }}"></script>
+<script src="{{ url_for('static', filename='scan.js') }}"></script>
+{% endblock %}

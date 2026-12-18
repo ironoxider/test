@@ -506,3 +506,24 @@ body.server-lost #live { opacity: 0.35; }
 .scan-video button { position: absolute; top: 8px; right: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; }
 .scan-matches li { margin: 6px 0; }
 .scan-help { max-width: 720px; margin-top: 18px; }
+/* Collections (end-of-year return) */
+.scan-result { border: 2px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; background: var(--panel); }
+.scan-result p { margin: 4px 0; }
+.scan-result .big { font-size: 1.35em; font-weight: 600; }
+.scan-result.good { border-color: var(--ok); }
+.scan-result.good .big { color: var(--ok); }
+.scan-result.warn { border-color: var(--warn); }
+.scan-result.warn .big { color: var(--warn); }
+.scan-result.bad { border-color: var(--danger); }
+.scan-result.bad .big { color: var(--danger); }
+.damage-details summary { cursor: pointer; color: var(--accent); margin: 6px 0; }
+.damage-form { display: grid; gap: 8px; margin: 6px 0 4px; max-width: 640px; }
+.damage-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.damage-kinds label { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 10px; cursor: pointer; font-size: 0.92em; background: var(--bg); }
+.damage-kinds input { width: auto; margin: 0; }
+.damage-kinds label:has(input:checked) { border-color: var(--danger); color: var(--danger); }
+.damage-form button { justify-self: start; }
+.collection-table td { vertical-align: top; }
+.collection-foot { margin-top: 18px; flex-wrap: wrap; }
+.collection-foot form:last-child { margin-left: auto; }

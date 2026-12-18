@@ -1,0 +1,17 @@
+<form method="{{ scan_method or 'get' }}" action="{{ scan_action }}" class="scan-form" id="scan-form">
+  {% for k, v in (scan_hidden or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <input name="code" id="scan-code" value="{{ code }}" autofocus autocomplete="off" spellcheck="false"
+    placeholder="Scan a barcode, or type an asset tag or serial number" aria-label="Asset tag, serial number or barcode">
+  <button type="submit">Find</button>
+</form>
+<div class="scan-actions">
+  <button type="button" class="secondary" id="scan-camera" hidden>📷 Scan with the camera</button>
+  <label class="button secondary" id="scan-photo-label">📷 Take a photo of the barcode
+    <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden></label>
+  <span class="muted small-note" id="scan-status"></span>
+</div>
+<div class="scan-video" id="scan-video-box" hidden>
+  <video id="scan-video" playsinline muted></video>
+  <button type="button" class="secondary small" id="scan-stop">Stop</button>
+</div>
+

@@ -26,6 +26,12 @@ server to set up.
   box and scan), a phone photo of the label, or the live camera (on the server computer itself, or over https).
   Asset tags match loosely ("cb494" finds CB-494), and serial number barcodes work too, even ones that hold
   more than the serial. A code that isn't in the inventory offers **Add it as a new device**, filled in.
+- **Collect devices back** (end of year): from the Scan page, start a collection (for example every assigned
+  Chromebook) and scan each device as it comes in. It's taken off its student (back in the pool), set to
+  In Storage (and moved to a location if you choose), and its history notes who returned it. Mark a damaged one
+  (cracked screen, keyboard, ...) and it goes to In Repair with a quiet help desk ticket: the student is the
+  requester, the category is "Return damage", and no email is sent. The **Still out** list shows who hasn't
+  returned theirs; every list downloads as a CSV. A scan by mistake can be undone.
 - **History**: every change to a device is logged (for example "Location: Room 204 → IT Office").
 - **Dashboard counts**: total devices, a count per status, out of warranty, and due for replacement.
   Click a count to see those devices.

@@ -76,7 +76,7 @@
         {% if h.field == 'created' %}Added to inventory{% if h.new_value %} at {{ h.new_value }}{% endif %}
         {% elif h.field == 'is_batch' %}Changed to {{ 'a batch counted by quantity' if h.new_value == '1' else 'one device with an asset tag' }}
         {% elif h.field == 'ticket' %}{% if h.old_value %}{{ h.old_value }} {% endif %}{{ h.new_value }}
-        {% elif h.field == 'todoist' %}{{ h.new_value }}
+        {% elif h.field in ("todoist", "collection") %}{{ h.new_value }}
         {% else %}<strong>{{ FIELD_LABELS.get(h.field, h.field) }}</strong>: {{ h.old_value or '(blank)' }} → {{ h.new_value or '(blank)' }}{% endif %}
       </td>
     </tr>
