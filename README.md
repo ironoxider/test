@@ -21,6 +21,11 @@ server to set up.
   You can also create a new location straight from the device form.
 - **Search and filter**: search across tag, name, model, model number, serial, person, notes and
   location. Filter by location, category and status, and sort by any column.
+- **Scan**: the **Scan** page in the top bar finds a device from its barcode or QR code and opens its page,
+  with its help desk tickets (open ones first) and history. Use a USB or Bluetooth barcode scanner (click the
+  box and scan), a phone photo of the label, or the live camera (on the server computer itself, or over https).
+  Asset tags match loosely ("cb494" finds CB-494), and serial number barcodes work too, even ones that hold
+  more than the serial. A code that isn't in the inventory offers **Add it as a new device**, filled in.
 - **History**: every change to a device is logged (for example "Location: Room 204 → IT Office").
 - **Dashboard counts**: total devices, a count per status, out of warranty, and due for replacement.
   Click a count to see those devices.

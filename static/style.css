@@ -497,3 +497,12 @@ body.server-lost #live { opacity: 0.35; }
 .chart-table { margin: 4px 0 12px; } .chart-table summary { cursor: pointer; color: var(--accent); font-size: 0.9em; }
 .chart-table table { margin-top: 6px; }
 .import-notes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+/* Scan page */
+.scan-form { display: flex; gap: 8px; max-width: 720px; margin-bottom: 12px; }
+.scan-form input { font-size: 1.3em; padding: 10px 12px; flex: 1; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.scan-video { position: relative; max-width: 520px; margin-bottom: 12px; }
+.scan-video video { width: 100%; border-radius: 10px; background: #000; display: block; }
+.scan-video button { position: absolute; top: 8px; right: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.scan-matches li { margin: 6px 0; }
+.scan-help { max-width: 720px; margin-top: 18px; }

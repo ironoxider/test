@@ -138,6 +138,8 @@ def create_app(test_config=None):
     import monitor  # noqa: E402
     app.register_blueprint(helpdesk.bp)
     app.register_blueprint(statuspages.bp)
+    import scan  # noqa: E402
+    app.register_blueprint(scan.bp)
     app.register_blueprint(monitor.bp)
 
     @app.context_processor
@@ -786,7 +788,8 @@ def register_routes(app):
     @app.route("/devices/new", methods=["GET", "POST"])
     def device_new():
         db = get_db()
-        device = {"status": list_options(db, "status")[0]}
+        device = {"status": list_options(db, "status")[0],  # a scan that found nothing can fill these in
+                  "asset_tag": clean(request.args.get("asset_tag")), "serial_number": clean(request.args.get("serial_number"))}
         errors = []
         if request.method == "POST":
             device = form_to_device(request.form, db)

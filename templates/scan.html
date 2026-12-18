@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Scan · Device Inventory{% endblock %}
+{% block content %}
+<h1>Scan a device</h1>
+<form method="get" action="{{ url_for('scan.scan') }}" class="scan-form" id="scan-form">
+  <input name="code" id="scan-code" value="{{ code }}" autofocus autocomplete="off" spellcheck="false"
+    placeholder="Scan a barcode, or type an asset tag or serial number" aria-label="Asset tag, serial number or barcode">
+  <button type="submit">Find</button>
+</form>
+<div class="scan-actions">
+  <button type="button" class="secondary" id="scan-camera" hidden>📷 Scan with the camera</button>
+  <label class="button secondary" id="scan-photo-label">📷 Take a photo of the barcode
+    <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden></label>
+  <span class="muted small-note" id="scan-status"></span>
+</div>
+<div class="scan-video" id="scan-video-box" hidden>
+  <video id="scan-video" playsinline muted></video>
+  <button type="button" class="secondary small" id="scan-stop">Stop</button>
+</div>
+
+{% if matches is not none %}
+  {% if matches %}
+  <h2>{{ matches|length }} devices match <span class="mono">{{ code }}</span></h2>
+  <ul class="scan-matches">
+    {% for d in matches %}<li><a href="{{ url_for('device_view', device_id=d.id) }}"><strong>{{ device_label(d) }}</strong></a>
+      <span class="muted">{{ d.model or '' }}{% if d.serial_number %} · serial {{ d.serial_number }}{% endif %}</span></li>{% endfor %}
+  </ul>
+  {% else %}
+  <div class="flash error">Nothing in the inventory has the asset tag or serial number <strong class="mono">{{ code }}</strong>.</div>
+  <div class="actions">
+    <a class="button" href="{{ add_url }}">Add it as a new device</a>
+    <a class="button secondary" href="{{ url_for('index', q=code) }}">Search the inventory for it</a>
+  </div>
+  {% endif %}
+{% endif %}
+<p class="muted small-note scan-help">A USB or Bluetooth barcode scanner works here: click the box and scan. On a phone,
+  "Take a photo" works everywhere; the live camera needs this computer or an https address. Asset tags are matched
+  loosely ("cb494" finds CB-494), and serial number barcodes work too.</p>
+<script src="{{ url_for('static', filename='vendor/zxing.min.js') }}"></script>
+<script src="{{ url_for('static', filename='scan.js') }}"></script>
+{% endblock %}
