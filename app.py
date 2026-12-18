@@ -203,7 +203,8 @@ def init_db():
     add_missing_columns(db, {"tickets": ["gmail_thread_id", "unread INTEGER NOT NULL DEFAULT 0",
                                          "alerted_at", "alert_reason", "status_token"],
                              "ticket_messages": ["author_email", "message_id", "gmail_id", "gmail_thread_id"],
-                             "monitors": ["sensor_state", "board TEXT NOT NULL DEFAULT 'always'"]})
+                             "monitors": ["sensor_state", "board TEXT NOT NULL DEFAULT 'always'"],
+                             "collections": ["ticket_id INTEGER", "reported_at"]})
     db.executescript(schema)
     if old_tickets:
         copy_v1_tickets(db)

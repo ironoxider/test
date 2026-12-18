@@ -29,9 +29,11 @@ server to set up.
 - **Collect devices back** (end of year): from the Scan page, start a collection (for example every assigned
   Chromebook) and scan each device as it comes in. It's taken off its student (back in the pool), set to
   In Storage (and moved to a location if you choose), and its history notes who returned it. Mark a damaged one
-  (cracked screen, keyboard, ...) and it goes to In Repair with a quiet help desk ticket: the student is the
-  requester, the category is "Return damage", and no email is sent. The **Still out** list shows who hasn't
-  returned theirs; every list downloads as a CSV. A scan by mistake can be undone.
+  (cracked screen, keyboard, ...) and it goes to In Repair, with the damage noted on the device and the list (no
+  ticket per device). **Finish and send the report** emails the IT team one summary (damaged and still-out lists,
+  with every device attached as a CSV that opens in Google Sheets or Excel) and saves it as a single help desk
+  ticket linked to the damaged devices. The **Still out** list shows who hasn't returned theirs; every list
+  downloads as a CSV. A scan by mistake can be undone.
 - **History**: every change to a device is logged (for example "Location: Room 204 → IT Office").
 - **Dashboard counts**: total devices, a count per status, out of warranty, and due for replacement.
   Click a count to see those devices.

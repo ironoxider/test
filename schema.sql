@@ -188,7 +188,9 @@ CREATE TABLE IF NOT EXISTS collections (
     damaged_status  TEXT NOT NULL DEFAULT 'In Repair',
     location_id     INTEGER REFERENCES locations(id) ON DELETE SET NULL,  -- where returned devices go (NULL = unchanged)
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    closed_at       TEXT
+    closed_at       TEXT,
+    ticket_id       INTEGER REFERENCES tickets(id) ON DELETE SET NULL,  -- the one report ticket
+    reported_at     TEXT                                -- when the report was last sent
 );
 
 CREATE TABLE IF NOT EXISTS collection_items (
@@ -200,7 +202,6 @@ CREATE TABLE IF NOT EXISTS collection_items (
     condition        TEXT,         -- good, damaged
     damage           TEXT,         -- e.g. "Cracked screen, Keyboard"
     note             TEXT,
-    ticket_id        INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
     prev_status      TEXT,         -- for Undo
     prev_location_id INTEGER,
     prev_assigned_to TEXT,

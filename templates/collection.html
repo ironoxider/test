@@ -5,7 +5,7 @@
 <h1>{{ coll.name }}</h1>
 <p class="muted">{{ ('Assigned ' ~ coll.category ~ 's') if coll.category else 'Every assigned device' }} ·
   returned → <strong>{{ coll.good_status }}</strong>{% if coll.location %} in {{ coll.location }}{% endif %} ·
-  damaged → <strong>{{ coll.damaged_status }}</strong> and a help desk ticket (no email)</p>
+  damaged → <strong>{{ coll.damaged_status }}</strong> · one report (a ticket and an email to the IT team) when you finish</p>
 
 {% macro damage_form(device_id, open=false) %}
 <form method="post" action="{{ url_for('collections.damage', collection_id=coll.id, device_id=device_id) }}" class="damage-form">
@@ -74,8 +74,7 @@
           {% if r.returned_at and not r.expected %}<span class="muted small-note">not on the list</span>{% endif %}
           {% if r.returned_at %}<div class="muted small-note">{{ r.returned_at }} UTC</div>{% endif %}</td>
       <td>{% if r.damage %}{{ r.damage }}{% if r.note %}<div class="muted small-note">{{ r.note }}</div>{% endif %}
-          {% if r.ticket_id %}<div><a href="{{ url_for('helpdesk.view', ticket_id=r.ticket_id) }}">Ticket #{{ r.ticket_id }}</a>
-            <span class="muted small-note">{{ r.ticket_status }}</span></div>{% endif %}{% endif %}</td>
+{% endif %}</td>
       <td>{% if r.condition == 'damaged' %}
             <form method="post" class="inline" action="{{ url_for('collections.good', collection_id=coll.id, device_id=r.device_id) }}">
               <input type="hidden" name="view" value="{{ view }}"><button type="submit" class="secondary small">Not damaged</button></form>
@@ -87,9 +86,14 @@
 {% else %}<p class="muted">{{ {'out': 'Nothing is still out.', 'damaged': 'No damaged devices.', 'returned': 'Nothing scanned yet.'}.get(view, 'Nothing here yet.') }}</p>{% endif %}
 
 <div class="actions collection-foot">
-  {% if not coll.closed_at %}<form method="post" action="{{ url_for('collections.finish', collection_id=coll.id) }}">
-    <button type="submit" class="secondary">Finish this collection</button></form>{% endif %}
-  <a href="{{ url_for('helpdesk.queue', view='all', category='Return damage') }}">All return-damage tickets in the help desk</a>
+  {% if not coll.closed_at %}<form method="post" action="{{ url_for('collections.finish', collection_id=coll.id) }}"
+        onsubmit="return confirm('Finish {{ coll.name|e }}? Scans will stop changing anything, and the report is emailed to the IT team.')">
+    <button type="submit">Finish and send the report</button></form>{% endif %}
+  <form method="post" action="{{ url_for('collections.report', collection_id=coll.id) }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <button type="submit" class="secondary">{{ 'Send the report again' if coll.reported_at else 'Send the report now' }}</button></form>
+  {% if coll.ticket_id %}<span class="muted small-note"><a href="{{ url_for('helpdesk.view', ticket_id=coll.ticket_id) }}">Report ticket #{{ coll.ticket_id }}</a>
+    · last sent {{ coll.reported_at }} UTC</span>{% endif %}
   <form method="post" action="{{ url_for('collections.delete', collection_id=coll.id) }}"
         onsubmit="return confirm('Delete this collection\'s lists? Devices, their history and tickets are not changed.')">
     <button type="submit" class="link danger small-note">Delete collection</button></form>

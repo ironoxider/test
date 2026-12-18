@@ -3,8 +3,11 @@
 Starting a collection lists every device assigned to someone (optionally one category) as "still out".
 Each scan marks a device returned: "Assigned to" is cleared (devices go back in the pool), its status
 becomes In Storage (or what the collection says) and the history notes who returned it. A damaged one
-gets the damaged status instead and a quiet help desk ticket (no email) with the student as requester,
-so every damage report can be found in one list, on the collection and in the help desk.
+gets the damaged status instead, with the damage noted on the device and the collection's list.
+
+Rather than a ticket per damaged device, the collection has ONE report ticket (linked to every damaged
+device) and a summary email to the IT team with the lists attached as a CSV: sent when the collection is
+finished, or any time with "Send the report now".
 """
 
 import csv
@@ -44,9 +47,8 @@ def items(db, collection_id, view="all"):
     order = "ci.assigned_to IS NULL, ci.assigned_to COLLATE NOCASE, d.asset_tag" if view == "out" \
         else "ci.returned_at IS NULL, ci.returned_at DESC, d.asset_tag"
     return db.execute(
-        "SELECT ci.*, d.asset_tag, d.name, d.serial_number, d.model, d.status, t.status AS ticket_status"
+        "SELECT ci.*, d.asset_tag, d.name, d.serial_number, d.model, d.status"
         " FROM collection_items ci JOIN devices d ON d.id = ci.device_id"
-        " LEFT JOIN tickets t ON t.id = ci.ticket_id"
         f" WHERE ci.collection_id = ?{where} ORDER BY {order}", (collection_id,)).fetchall()
 
 
@@ -62,31 +64,121 @@ def note_history(db, device_id, text):
 
 
 def ticket_category(db):
-    """The help desk category damage tickets use (added to the list the first time)."""
+    """The help desk category the report ticket uses (added to the list the first time)."""
     return core.ensure_option(db, "ticket_category", TICKET_CATEGORY)
 
 
-def damage_ticket(db, coll, item, device, damage, note):
-    """Open (or update) the quiet ticket for a damaged return. No email: the requester has no address."""
+def result_of(r):
+    text = "Still out" if not r["returned_at"] else ("Damaged" if r["condition"] == "damaged" else "Returned")
+    return text + (" (not on the list)" if r["returned_at"] and not r["expected"] else "")
+
+
+def csv_text(rows):
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Asset tag", "Name", "Model", "Serial number", "Assigned to", "Result", "Returned at (UTC)",
+                "Damage", "Damage note"])
+    for r in rows:
+        w.writerow([cell(v) for v in (r["asset_tag"], r["name"], r["model"], r["serial_number"], r["assigned_to"],
+                                      result_of(r), r["returned_at"], r["damage"], r["note"])])
+    return out.getvalue()
+
+
+def report_text(coll, n, damaged, out, link=None):
+    """The report, as plain text (the ticket's description and the email's text part)."""
+    lines = [f"{coll['name']}: {n['returned'] or 0} returned, {n['damaged'] or 0} damaged, {n['out'] or 0} still out"
+             f" (of {(n['total'] or 0) - (n['extra'] or 0)} expected" + (f", plus {n['extra']} not on the list" if n["extra"] else "")
+             + ")."]
+    lines += ["", f"DAMAGED ({len(damaged)})"] + ([f"- {r['asset_tag'] or r['name']} · {r['assigned_to'] or 'not assigned'}"
+                                                    f" · {r['damage']}" + (f" ({r['note']})" if r["note"] else "")
+                                                    for r in damaged] or ["- none"])
+    lines += ["", f"STILL OUT ({len(out)})"] + ([f"- {r['asset_tag'] or r['name']} · {r['assigned_to'] or 'not assigned'}"
+                                                  for r in out] or ["- none"])
+    if link:
+        lines += ["", f"The full lists: {link}"]
+    return "\n".join(lines)
+
+
+def report_html(coll, n, damaged, out, link):
+    from markupsafe import escape
+
+    def table(rows, damage):
+        if not rows:
+            return '<p style="font-family:sans-serif;color:#777">None.</p>'
+        head = "".join(f'<th style="text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid #ccc">{h}</th>'
+                       for h in (["Device", "Student", "Damage"] if damage else ["Device", "Assigned to"]))
+        body = ""
+        for r in rows:
+            cells = [r["asset_tag"] or r["name"], r["assigned_to"] or "not assigned"]
+            if damage:
+                cells.append(r["damage"] + (f" ({r['note']})" if r["note"] else ""))
+            body += "<tr>" + "".join(f'<td style="padding:4px 10px 4px 0;border-bottom:1px solid #eee">{escape(c)}</td>'
+                                     for c in cells) + "</tr>"
+        return f'<table style="font-family:sans-serif;font-size:14px;border-collapse:collapse"><tr>{head}</tr>{body}</table>'
+
+    import app_settings
+    tiles = "".join(f'<td style="padding:8px 14px;border:1px solid #ddd;font-family:sans-serif"><strong style="font-size:22px;'
+                    f'color:{color}">{v or 0}</strong><br><span style="color:#666">{label}</span></td>'
+                    for v, label, color in ((n["returned"], "Returned", "#1f7a3d"), (n["damaged"], "Damaged", "#c62828"),
+                                            (n["out"], "Still out", "#b26a00")))
+    return (f'<div style="font-family:sans-serif;background:#121212;color:#fff;padding:10px 14px;border-bottom:4px solid #a71e2f">'
+            f'<span style="color:#f4b81c;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:12px">'
+            f'{escape(app_settings.SCHOOL_NAME)}</span><br><strong style="font-size:18px">{escape(coll["name"])}: return report</strong></div>'
+            f'<table style="border-collapse:collapse;margin:12px 0"><tr>{tiles}</tr></table>'
+            f'<h3 style="font-family:sans-serif">Damaged ({len(damaged)})</h3>{table(damaged, True)}'
+            f'<h3 style="font-family:sans-serif">Still out ({len(out)})</h3>{table(out, False)}'
+            f'<p style="font-family:sans-serif;margin-top:18px">The attached CSV has every device (open it in Google Sheets'
+            f' or Excel). <a href="{escape(link)}">Open the collection</a></p>')
+
+
+def send_report(db, coll, client=None):
+    """Create or update the collection's one report ticket, and email the IT team. Returns (ticket_id, email error)."""
     import helpdesk
-    text = f"{damage}" + (f"\n\n{note}" if note else "")
-    if item["ticket_id"] and db.execute("SELECT 1 FROM tickets WHERE id = ?", (item["ticket_id"],)).fetchone():
-        helpdesk.add_message(db, item["ticket_id"], "note", f"Damage updated: {text}")
-        db.execute("UPDATE tickets SET subject = ?, updated_at = datetime('now') WHERE id = ?",
-                   (f"Return damage: {damage} ({core.device_label(device)})", item["ticket_id"]))
-        return item["ticket_id"]
-    cur = db.execute(
-        "INSERT INTO tickets (subject, requester_name, status, priority, category, location_id, source)"
-        " VALUES (?, ?, 'Open', 'Normal', ?, ?, 'collection')",
-        (f"Return damage: {damage} ({core.device_label(device)})", item["assigned_to"], ticket_category(db),
-         coll["location_id"] or device["location_id"]))
-    ticket_id = cur.lastrowid
-    who = item["assigned_to"] or "(not assigned to anyone)"
-    helpdesk.add_message(db, ticket_id, "description",
-                         f"Returned damaged in {coll['name']} by {who}.\n\nDamage: {text}", item["assigned_to"])
-    helpdesk.add_message(db, ticket_id, "event", f"Ticket created from {coll['name']}.")
-    helpdesk.link_devices(db, helpdesk.get_ticket(db, ticket_id), [device])
-    return ticket_id
+    import mailsync
+    n = counts(db, coll["id"])
+    damaged = items(db, coll["id"], "damaged")
+    out = items(db, coll["id"], "out")
+    link = f"{mailsync.link_base()}{url_for('collections.view', collection_id=coll['id'], view='all')}"
+    text = report_text(coll, n, damaged, out, link)
+    subject = f"Return report: {coll['name']}"
+    ticket_id = coll["ticket_id"]
+    if not (ticket_id and db.execute("SELECT 1 FROM tickets WHERE id = ?", (ticket_id,)).fetchone()):
+        ticket_id = db.execute("INSERT INTO tickets (subject, status, priority, category, location_id, source)"
+                               " VALUES (?, 'Open', 'Normal', ?, ?, 'collection')",
+                               (subject, ticket_category(db), coll["location_id"])).lastrowid
+        helpdesk.add_message(db, ticket_id, "description", text)
+        helpdesk.add_message(db, ticket_id, "event", f"Ticket created from {coll['name']}.")
+        db.execute("UPDATE collections SET ticket_id = ? WHERE id = ?", (ticket_id, coll["id"]))
+    else:
+        helpdesk.add_message(db, ticket_id, "note", "Updated report:\n\n" + text)
+        db.execute("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?", (ticket_id,))
+    devices = db.execute("SELECT d.* FROM collection_items ci JOIN devices d ON d.id = ci.device_id"
+                         " WHERE ci.collection_id = ? AND ci.condition = 'damaged'", (coll["id"],)).fetchall()
+    helpdesk.link_devices(db, helpdesk.get_ticket(db, ticket_id), devices, reason="damaged at return")
+    db.execute("UPDATE collections SET reported_at = datetime('now') WHERE id = ?", (coll["id"],))
+    db.commit()
+
+    cfg = mailsync.config()
+    to = mailsync.team_addresses(cfg)
+    if not to:
+        return ticket_id, "no IT team addresses are set (Help Desk → Email setup)"
+    if not mailsync.connected() or not cfg["mailbox"]:
+        return ticket_id, "the help desk mailbox isn't connected"
+    try:
+        msg = mailsync.build_team_email(cfg, cfg["mailbox"], to, f"[Help Desk] {subject}"
+                                        f" ({n['damaged'] or 0} damaged, {n['out'] or 0} still out)",
+                                        text + f"\n\nHelp desk ticket #{ticket_id}: {mailsync.ticket_url(ticket_id, cfg)}",
+                                        report_html(coll, n, damaged, out, link))
+        msg.add_attachment(csv_text(items(db, coll["id"], "all")).encode("utf-8-sig"), maintype="text", subtype="csv",
+                           filename=f"{slug(coll['name'])}.csv")
+        (client or mailsync.get_client()).send(msg.as_bytes())
+    except Exception as e:  # noqa: BLE001 - shown to the user; the ticket is saved either way
+        return ticket_id, str(e)
+    return ticket_id, None
+
+
+def slug(name):
+    return "".join(ch if ch.isalnum() else "-" for ch in name.lower()).strip("-") or "collection"
 
 
 # ---------------------------------------------------------------- pages
@@ -207,20 +299,20 @@ def damage(collection_id, device_id):
         flash("Pick what's damaged, or write a note.", "error")
         return redirect(url_for("collections.view", collection_id=collection_id, last=device_id, result="returned"))
     damage_text = ", ".join(kinds) or "Other"
-    ticket_id = damage_ticket(db, coll, item, device, damage_text, note)
-    db.execute("UPDATE collection_items SET condition = 'damaged', damage = ?, note = ?, ticket_id = ?"
-               " WHERE collection_id = ? AND device_id = ?", (damage_text, note, ticket_id, collection_id, device_id))
+    db.execute("UPDATE collection_items SET condition = 'damaged', damage = ?, note = ?"
+               " WHERE collection_id = ? AND device_id = ?", (damage_text, note, collection_id, device_id))
     if device["status"] != coll["damaged_status"]:
         update_device(db, device_id, status=coll["damaged_status"])
+    note_history(db, device_id, f"Damaged at return: {damage_text}" + (f" ({note})" if note else "") + f" · {coll['name']}")
     db.commit()
-    flash(f"{core.device_label(device)} marked damaged ({damage_text}) · ticket #{ticket_id}.", "success")
+    flash(f"{core.device_label(device)} marked damaged ({damage_text}). It goes in the report; no ticket of its own.",
+          "success")
     return redirect(url_for("collections.view", collection_id=collection_id, view=request.form.get("view") or "out"))
 
 
 @bp.route("/<int:collection_id>/items/<int:device_id>/good", methods=["POST"])
 def good(collection_id, device_id):
-    """Undo "damaged": the device goes to the good status and its ticket is closed with a note."""
-    import helpdesk
+    """Undo "damaged": the device goes to the good status."""
     db = core.get_db()
     coll = get_collection(db, collection_id)
     item = db.execute("SELECT * FROM collection_items WHERE collection_id = ? AND device_id = ? AND condition = 'damaged'",
@@ -230,11 +322,7 @@ def good(collection_id, device_id):
     db.execute("UPDATE collection_items SET condition = 'good', damage = NULL, note = NULL"
                " WHERE collection_id = ? AND device_id = ?", (collection_id, device_id))
     update_device(db, device_id, status=coll["good_status"])
-    if item["ticket_id"] and db.execute("SELECT 1 FROM tickets WHERE id = ? AND status != 'Closed'",
-                                        (item["ticket_id"],)).fetchone():
-        helpdesk.add_message(db, item["ticket_id"], "event", "Marked as not damaged after all; ticket closed.")
-        db.execute("UPDATE tickets SET status = 'Closed', closed_at = datetime('now'), updated_at = datetime('now')"
-                   " WHERE id = ?", (item["ticket_id"],))
+    note_history(db, device_id, "Not damaged after all")
     db.commit()
     flash("Marked as good.", "success")
     return redirect(url_for("collections.view", collection_id=collection_id, view=request.form.get("view") or "out"))
@@ -243,7 +331,6 @@ def good(collection_id, device_id):
 @bp.route("/<int:collection_id>/items/<int:device_id>/undo", methods=["POST"])
 def undo(collection_id, device_id):
     """A scan by mistake: put the device back the way it was (a damage ticket stays, with a note)."""
-    import helpdesk
     db = core.get_db()
     get_collection(db, collection_id)
     item = db.execute("SELECT * FROM collection_items WHERE collection_id = ? AND device_id = ? AND returned_at IS NOT NULL",
@@ -253,11 +340,9 @@ def undo(collection_id, device_id):
     update_device(db, device_id, status=item["prev_status"], location_id=item["prev_location_id"],
                   assigned_to=item["prev_assigned_to"])
     note_history(db, device_id, "Return undone (scanned by mistake)")
-    if item["ticket_id"] and db.execute("SELECT 1 FROM tickets WHERE id = ?", (item["ticket_id"],)).fetchone():
-        helpdesk.add_message(db, item["ticket_id"], "event", "The return scan was undone.")
     if item["expected"]:
-        db.execute("UPDATE collection_items SET returned_at = NULL, condition = NULL, damage = NULL, note = NULL,"
-                   " ticket_id = NULL WHERE collection_id = ? AND device_id = ?", (collection_id, device_id))
+        db.execute("UPDATE collection_items SET returned_at = NULL, condition = NULL, damage = NULL, note = NULL"
+                   " WHERE collection_id = ? AND device_id = ?", (collection_id, device_id))
     else:
         db.execute("DELETE FROM collection_items WHERE collection_id = ? AND device_id = ?", (collection_id, device_id))
     db.commit()
@@ -267,15 +352,33 @@ def undo(collection_id, device_id):
 
 @bp.route("/<int:collection_id>/finish", methods=["POST"])
 def finish(collection_id):
+    """Finish (scans stop changing anything) and send the report; or reopen."""
     db = core.get_db()
     get_collection(db, collection_id)
-    reopen = request.form.get("reopen") == "1"
-    db.execute("UPDATE collections SET closed_at = " + ("NULL" if reopen else "datetime('now')") + " WHERE id = ?",
-               (collection_id,))
+    if request.form.get("reopen") == "1":
+        db.execute("UPDATE collections SET closed_at = NULL WHERE id = ?", (collection_id,))
+        db.commit()
+        flash("Reopened: you can scan again.", "success")
+        return redirect(url_for("collections.view", collection_id=collection_id))
+    db.execute("UPDATE collections SET closed_at = datetime('now') WHERE id = ?", (collection_id,))
     db.commit()
-    flash("Reopened: you can scan again." if reopen else "Finished. The lists stay here; reopen it to scan more.",
-          "success")
+    reported(*send_report(db, get_collection(db, collection_id)), finished=True)
     return redirect(url_for("collections.view", collection_id=collection_id))
+
+
+@bp.route("/<int:collection_id>/report", methods=["POST"])
+def report(collection_id):
+    db = core.get_db()
+    reported(*send_report(db, get_collection(db, collection_id)))
+    return redirect(url_for("collections.view", collection_id=collection_id, view=request.form.get("view") or "out"))
+
+
+def reported(ticket_id, error, finished=False):
+    start = "Finished. " if finished else ""
+    if error:
+        flash(f"{start}The report is on ticket #{ticket_id}, but the email wasn't sent: {error}.", "error")
+    else:
+        flash(f"{start}Report emailed to the IT team and saved on ticket #{ticket_id}.", "success")
 
 
 @bp.route("/<int:collection_id>/delete", methods=["POST"])
@@ -300,17 +403,6 @@ def export(collection_id):
     db = core.get_db()
     coll = get_collection(db, collection_id)
     view = request.args.get("view") if request.args.get("view") in VIEWS else "all"
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(["Asset tag", "Name", "Model", "Serial number", "Assigned to", "Result", "Returned at (UTC)",
-                "Damage", "Damage note", "Ticket"])
-    for r in items(db, collection_id, view):
-        result = "Still out" if not r["returned_at"] else ("Damaged" if r["condition"] == "damaged" else "Returned")
-        if r["returned_at"] and not r["expected"]:
-            result += " (not on the list)"
-        w.writerow([cell(v) for v in (r["asset_tag"], r["name"], r["model"], r["serial_number"], r["assigned_to"],
-                                      result, r["returned_at"], r["damage"], r["note"],
-                                      f"#{r['ticket_id']}" if r["ticket_id"] else "")])
-    slug = "".join(ch if ch.isalnum() else "-" for ch in coll["name"].lower()).strip("-") or "collection"
-    return Response(out.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{slug}-{VIEWS[view].lower().replace(" ", "-")}.csv"'})
+    return Response(csv_text(items(db, collection_id, view)).encode("utf-8-sig"), mimetype="text/csv",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{slug(coll["name"])}-{VIEWS[view].lower().replace(" ", "-")}.csv"'})

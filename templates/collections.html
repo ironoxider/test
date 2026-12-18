@@ -5,8 +5,9 @@
 <div class="heading"><h1>Collect devices back</h1>
   <a class="button" href="{{ url_for('collections.new') }}">+ Start a collection</a></div>
 <p>For the end-of-year return: start a collection, then scan each device as it comes in. Each one is marked returned,
-  taken off its student and put back in the pool. Damaged ones get a quiet help desk ticket (no email is sent), and the
-  <strong>Still out</strong> list shows who hasn't returned theirs.</p>
+  taken off its student and put back in the pool. Damaged ones are noted on the device and the list
+  (no ticket each). When you finish, one report (damaged and still-out lists, with a CSV) is emailed to the IT team and
+  saved as a single help desk ticket.</p>
 {% if collections %}
 <div class="table-wrap"><table>
   <thead><tr><th>Collection</th><th>Started</th><th>Returned</th><th>Damaged</th><th>Still out</th><th></th></tr></thead>
